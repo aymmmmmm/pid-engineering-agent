@@ -6,6 +6,7 @@ from containment import search
 from controls import detect
 from field_solver import Field, ports_graph
 from graph_view import intersects
+from line_edits import active_lines
 from postcheck import scan
 from repair_graph import build
 from runtime import center, index
@@ -39,7 +40,7 @@ def rebuild(s, objects):
     items = index(objects)
     if len(items) != len(objects):
         raise ValueError("同一实体重复")
-    links, routes = ports_graph(items, s.lines)
+    links, routes = ports_graph(items, active_lines(s, objects))
     aux = []
     for o in objects:
         if o.get("peer"):

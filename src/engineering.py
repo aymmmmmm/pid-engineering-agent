@@ -5,6 +5,7 @@ from math import dist
 
 from commit_raw import require
 from plant import gaps, paths, short
+from line_edits import active_lines
 from raw_page import by_id
 from runtime import center, union
 from sheet import number
@@ -64,14 +65,43 @@ def actuator_contacts(s, objects):
     return result
 
 
+def attachments(g):
+    result = {}
+    motors = [
+        dict(
+            motor=short(o["id"]),
+            pump=short(o["peer"]),
+            shaft=number(o["contacts"][0]["path"]),
+        )
+        for o in g["objects"]
+        if o["kind"] == "motor" and o.get("peer")
+    ]
+    if motors:
+        result["drives"] = motors
+    taps = [
+        dict(
+            main=number(v["main"]),
+            at=list(v["at"]),
+            instrument=short(v["instrument"]),
+            fitting=short(v["fitting"]),
+            legs=list(map(number, v["legs"])),
+        )
+        for v in g.get("measurementBranches", [])
+    ]
+    if taps:
+        result["measurementBranches"] = taps
+    return result
+
+
 def network(s, g):
     objects = by_id(g)
     faces = s.ports(g)
     return dict(
+        **attachments(g),
         routes=paths(g),
         openEnds=gaps(g),
         portConflicts=[k for k, f in faces.items() if f["conflict"]],
-        junctions=branches(s.lines, g["links"]),
+        junctions=branches(active_lines(s, g["objects"]), g["links"]),
         actuatorContacts=actuator_contacts(s, objects),
     )
 
@@ -138,6 +168,14 @@ def inspect_object(s, g, key):
         actuatorContacts=related,
         routes=[r for r in paths(g) if key in r],
     )
+    related = [
+        item
+        for rows in attachments(g).values()
+        for item in rows
+        if key in item.values()
+    ]
+    if related:
+        data["attachments"] = related
     if "evidence" in o:
         data["evidence"] = o["evidence"]
     return data, box
@@ -203,7 +241,37 @@ def trace_pipeline(s, g, key):
 
 def inspect_junction(s, g, at):
     require(len(at) == 2, "填入交点的两个 PDF 坐标")
-    candidates = [j for j in branches(s.lines, g["links"]) if dist(at, j["at"]) < 0.48]
+    candidates = [
+        j
+        for j in branches(active_lines(s, g["objects"]), g["links"])
+        if dist(at, j["at"]) < 0.48
+    ]
+    taps = [
+        v
+        for v in attachments(g).get("measurementBranches", [])
+        if dist(at, v["at"]) < 0.48
+    ]
+    if len(taps) == 1 and not candidates:
+        v = taps[0]
+        x, y = v["at"]
+
+        def passes_tap(route):
+            # 同一笔可能被多个支路或阀门切开，核实路线经过的实际区间。
+            segments = (pair for pts in route["points"] for pair in zip(pts, pts[1:]))
+            return any(
+                number(pid) == v["main"]
+                and max(abs(a[1] - y), abs(b[1] - y)) < 0.48
+                and min(a[0], b[0]) - 0.48 <= x <= max(a[0], b[0]) + 0.48
+                for pid, (a, b) in zip(route["paths"], segments)
+            )
+
+        routes = [list(map(short, r["order"])) for r in g["delivery"] if passes_tap(r)]
+        return dict(**v, kind="measurement", mainRoutes=routes), [
+            max(0, x - 100),
+            max(0, y - 155),
+            min(s.box[2], x + 100),
+            min(s.box[3], y + 60),
+        ]
     require(len(candidates) == 1, "此处无唯一的管线分支结点")
     j = candidates[0]
     x, y = j["at"]

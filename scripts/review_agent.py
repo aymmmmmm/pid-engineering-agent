@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "read_area": "查阅局部原笔与已接管段",
+    "audit_labels": "核对同文标注归属",
     "inspect_object": "核对对象与管口",
     "inspect_junction": "核对管线分支",
     "trace_pipeline": "查阅管线和端点",

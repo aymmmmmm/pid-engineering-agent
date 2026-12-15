@@ -6,6 +6,7 @@ from commit_raw import apply, marker_body, require
 from field_geometry import infrastructure
 from field_solver import Field
 from graph_view import intersects
+from line_edits import active_lines
 from plant import clean, gaps, inventory, paths, rebuild, short
 from raw_page import by_id
 from sheet import number, points
@@ -32,6 +33,11 @@ def rebuild_all(sheet, objects):
         for o in objects
         if o["kind"] in ("dash", "meterLead")
     )
+    taps = [
+        dict(o["measurement"], fitting=o["id"]) for o in objects if o.get("measurement")
+    ]
+    if taps:
+        g["measurementBranches"] = taps
     return g
 
 
@@ -65,6 +71,7 @@ class Page:
         }
 
     def ports(self, g):
+        lines = active_lines(self, g["objects"])
         out = {}
         for o in g["objects"]:
             if o["kind"] != "valve":
@@ -77,7 +84,7 @@ class Page:
                 sorted(
                     {
                         number(line["id"])
-                        for line in self.lines
+                        for line in lines
                         if min(dist(tip, line["a"]), dist(tip, line["b"])) < 0.48
                     }
                 )
@@ -92,7 +99,7 @@ class Page:
                         and min(dist(q, f) for f in faces) < 0.48
                         for q in (line["a"], line["b"])
                     )
-                    for line in self.lines
+                    for line in lines
                 )
                 for p in o["ports"]
             )

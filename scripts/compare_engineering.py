@@ -3,13 +3,58 @@
 import argparse
 from pathlib import Path
 
-from teacher_check import load, short
+from teacher_check import ids, load, short
 
 
 def route_key(row):
     return tuple(map(short, row["order"])), tuple(
         int(x.split("-")[-1]) for x in row["paths"]
     )
+
+
+def retained_edits(history):
+    """统计实际保留的选笔操作。证据来自工具记录，正确性另按原图核对。"""
+    raw = set()
+    prior = set()
+    versions = [[]]
+    pending = []
+    for step, row in enumerate(history, 1):
+        tool, args, result = row["tool"], row["args"], row["result"]
+        if tool in ("measure", "audit_labels", "inspect", "try_measured") or (
+            tool == "zoom" and not args.get("raw")
+        ):
+            prior.add(tool)
+        if not isinstance(result, dict) or "rejected" in result:
+            continue
+        if tool in ("read_area", "survey", "revisit") or (
+            tool == "zoom" and args.get("raw")
+        ):
+            raw.update(map(int, result["pens"]))
+        elif tool in ("draft", "try_measured", "simulate_change") and result.get(
+            "draft"
+        ):
+            pending = []
+            if tool != "draft":
+                continue
+            for op, outcome in zip(args["ops"], result["results"], strict=True):
+                if outcome != "试装" or op["kind"] not in ("tap", "motor", "splice"):
+                    continue
+                pens = ids(op["pens"])
+                pending.append(
+                    dict(
+                        step=step,
+                        operation=op,
+                        readAsRaw=set(pens) <= raw,
+                        priorHints=sorted(prior),
+                    )
+                )
+        elif tool == "decide":
+            if args["choice"] == "commit":
+                versions.append(versions[-1] + pending)
+            elif args["choice"] == "undo":
+                versions.pop()
+            pending = []
+    return versions[-1]
 
 
 def compare(program, session, reference=None):
@@ -36,11 +81,23 @@ def compare(program, session, reference=None):
         ),
         originalRoutes=old,
         finalRoutes=new,
+        processLinksUnchanged=start["links"] == final["links"],
+        auxiliaryLinksUnchanged=start["auxiliaryLinks"] == final["auxiliaryLinks"],
+        measurementBranchesUnchanged=start.get("measurementBranches", [])
+        == final.get("measurementBranches", []),
         linksUnchanged=all(
-            start[k] == final[k] for k in ("links", "instrumentLinks", "auxiliaryLinks")
+            start.get(k, []) == final.get(k, [])
+            for k in (
+                "links",
+                "instrumentLinks",
+                "auxiliaryLinks",
+                "measurementBranches",
+            )
         ),
         fullPathsUnchanged=start["delivery"] == final["delivery"],
     )
+    if (session / "history.json").exists():
+        result["retainedEdits"] = retained_edits(load(session / "history.json"))
     for label, folder, legs in (("program", program, old), ("agent", session, new)):
         idx = load(folder / "engineering.json")
         if (

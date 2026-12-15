@@ -138,6 +138,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("pdf", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--start", type=Path, help="从同一 PDF 的正式图继续独立复查")
     p.add_argument("--page", type=int, default=1)
     p.add_argument(
         "--goal",
@@ -172,18 +173,21 @@ def main():
         or not os.getenv("PID_MODEL_URL")
     ):
         p.error("页码、轮数和超时须为正，需显式 --live 并配置已授权的 PID_MODEL_URL")
+    if args.start and args.with_program:
+        p.error("从正式图复查时不能重新执行程序复核")
     out = args.out.resolve()
     out.mkdir(exist_ok=False, parents=True)
     s, desk = prepare_page(
         args.pdf.resolve(strict=True),
         args.page,
         out,
+        start=args.start,
         adaptive=args.adaptive,
         ocr=args.ocr,
         topology=args.topology,
     )
     g = desk.g
-    if args.with_program or args.adaptive:
+    if not args.start and (args.with_program or args.adaptive):
         from program_review import prepare
 
         g = prepare(s, g, out)

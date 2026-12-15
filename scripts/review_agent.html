@@ -15,6 +15,7 @@ a{color:#075d61}h1{margin:0;font-size:24px}section{background:white;padding:16px
 <p id="contacts"></p>
 <table><thead><tr><th>对象</th><th>名称或位号</th><th>管口原笔与坐标</th><th>到下一个对象的管线原笔</th></tr></thead><tbody id="routeRows"></tbody></table>
 <p id="junctions"></p>
+<ul id="attachments" hidden></ul>
 </section>
 <section id="confirmed" hidden>
 <h2 id="spanHeading"></h2>
@@ -42,6 +43,19 @@ if(network){
  el('contacts').textContent=network.actuatorContacts.map(a=>
    a.valve+' 与 '+a.outlet+' 之间的第 '+a.pen+' 笔接触执行器，与阀体中心相差 '+a.offsetY+' 个 PDF 点，'+(conflicts.has(a.valve)?'管口登记有冲突':'未作为阀体管口')
  ).join('。');
+ const list=el('attachments');
+ function addConnection(text){
+   const row=document.createElement('li');
+   row.textContent=text;
+   list.appendChild(row);
+   list.hidden=false;
+ }
+ for(const d of network.drives||[])addConnection(
+   '电机 '+d.motor+' 通过第 '+d.shaft+' 笔机械轴连接泵 '+d.pump
+ );
+ for(const b of network.measurementBranches||[])addConnection(
+   '仪表 '+b.instrument+' 经构件 '+b.fitting+' 接主管第 '+b.main+' 笔，接点 ('+b.at.join(', ')+')，引出管原笔 '+b.legs.join('、')
+ );
  for(const r of network.delivery)route.add(new Option(r.order.join(' → ')));
  if(!route.length)route.add(new Option('未找到贯通路线'));
  function trace(){

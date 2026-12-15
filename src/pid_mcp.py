@@ -8,9 +8,11 @@ from typing import Literal
 from PIL import Image
 
 from agent import dump, snapshot
+from branch_edits import assemble_branch, audit_labels, detail
 from commit_raw import require
 from drawing_tools import Desk, Page, edit, rebuild_all
 from engineering import (
+    attachments,
     change_evidence,
     engineering_index,
     inspect_junction,
@@ -29,6 +31,8 @@ from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "audit_labels",
+    "read_area",
     "inspect_object",
     "trace_pipeline",
     "inspect_junction",
@@ -93,7 +97,9 @@ class Workspace:
         results = []
         for op in ops:
             try:
-                if op["kind"] in (
+                if op["kind"] in ("motor", "tap", "splice"):
+                    stage = assemble_branch(self.s, stage, op, self.seen)
+                elif op["kind"] in (
                     "panel",
                     "divider",
                     "dash",
@@ -118,6 +124,7 @@ class Workspace:
             results=results,
             draft=True,
             changed=changed,
+            **attachments(stage),
             before=paths(d.g),
             after=paths(stage),
         ), picture
@@ -136,6 +143,13 @@ class Workspace:
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name == "audit_labels":
+            return audit_labels(self.s, d.current), None
+        if name == "read_area":
+            box = args["box"]
+            data = detail(self.s, d.current, box)
+            self.seen.update(data["pens"])
+            return data, self.render(box)
         if name == "trace_pipeline":
             return trace_pipeline(self.s, d.current, args["target"]), None
         if name in ("inspect_object", "inspect_junction"):
@@ -443,6 +457,16 @@ def serve(root):
         return invoke("overview", locals())
 
     @server.tool()
+    def audit_labels(why: str):
+        """对比全图同文标注的归属。assigned 是已登记的中心坐标和对象，unassigned 是同文未归属的 PDF 点坐标。含图框或重复注释，须自行读局部核实。"""
+        return invoke("audit_labels", locals())
+
+    @server.tool()
+    def read_area(box: list[float], why: str):
+        """按全页 PDF 点坐标 [左,上,右,下] 核实原图与重建。pens 未归属笔和 mains 已连接管段按笔号列出 [形状,左,上,右,下,图层,顶点数]，另有 text、objects。不分组不提供候选。"""
+        return invoke("read_area", locals())
+
+    @server.tool()
     def survey(
         zone: Literal["NW", "NE", "SW", "SE"],
         why: str,
@@ -488,7 +512,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """自主补充测量以外的试改并看重建图。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """按原笔自主试改。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()
