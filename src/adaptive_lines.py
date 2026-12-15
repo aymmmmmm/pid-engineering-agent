@@ -107,7 +107,7 @@ def analyze(sheet):
                 if e["id"] not in known:
                     sheet.lines.append(dict(id=e["id"], a=e["a"], b=e["b"], flow=False))
     raw = sheet.raw["adaptive"]
-    return dict(
+    result = dict(
         primitives=symbols.by_shape,
         status="partial" if raw["vector"] else "noVectorGeometry",
         vector=raw["vector"],
@@ -120,6 +120,11 @@ def analyze(sheet):
         candidates=candidates,
         contacts=contacts,
     )
+    if raw.get("topology"):
+        from pipe_network import extend
+
+        extend(sheet, result, lines, symbols.eps)
+    return result
 
 
 def merge(s, g, attempts):
@@ -134,15 +139,42 @@ def merge(s, g, attempts):
     ids = {o["id"] for o in g["objects"]}
     accepted = {}
     ports = defaultdict(list)
-    for o in s.recognition["bodies"]:
+    network = s.recognition.get("network", {})
+    markers = [o for o in g["objects"] if o["kind"] == "mark" and not o.get("peer")]
+    proposals = s.recognition["bodies"] + network.get("additions", [])
+    for o in proposals:
+        # 已登记的设备标记按引用复用，轴与引线仍由原对象持有。
+        if o.get("form") == "verticalPump":
+            for mark in markers:
+                if set(mark["paths"]) < set(o["paths"]):
+                    owned = set(mark["paths"]) | {
+                        c["path"] for c in mark.get("contacts", [])
+                    }
+                    o = dict(
+                        o,
+                        paths=[p for p in o["paths"] if p not in owned],
+                        evidence=dict(o["evidence"], component=mark["id"]),
+                    )
         keep = o["id"] not in ids and used.isdisjoint(o["paths"])
         item = dict(kind=o["kind"], id=o["id"], kept=keep)
         if keep:
             accepted[o["id"]] = o
+            ids.add(o["id"])
+            used.update(o["paths"])
         else:
             item.update(reason="已有对象或管线占用原笔")
         attempts.append(item)
+    if network:
+        if not set(network["ports"]) <= set(accepted) or any(
+            e["id"] in used for e in network["lines"]
+        ):
+            for attempt in attempts[-len(proposals) :]:
+                attempt.update(kept=False, reason="工艺管线与已有对象冲突，整组待核")
+            return g["objects"]
+        ports.update(network["ports"])
     for c in s.recognition["contacts"]:
+        if network and any(k in ports for k, _ in c["ends"]):
+            continue
         if c["id"] in used or not all(k in accepted for k, _ in c["ends"]):
             continue
         for k, pt in c["ends"]:
@@ -152,7 +184,12 @@ def merge(s, g, attempts):
             o,
             ports=ports[k],
             evidence=dict(
-                o["evidence"], topology="adjacent" if ports[k] else "unverified"
+                o["evidence"],
+                topology="directed"
+                if k in network.get("ports", {})
+                else "adjacent"
+                if ports[k]
+                else "unverified",
             ),
         )
         for k, o in accepted.items()

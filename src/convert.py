@@ -10,14 +10,22 @@ from plant import Drawing
 
 
 def convert(
-    pdf, page, directory, profile="auto", with_program=False, adaptive=False, ocr=False
+    pdf,
+    page,
+    directory,
+    profile="auto",
+    with_program=False,
+    adaptive=False,
+    ocr=False,
+    topology=False,
 ):
+    adaptive = adaptive or topology
     if ocr and not adaptive:
         raise ValueError("--ocr 需要 --adaptive")
     if adaptive:
         from adaptive_input import extract
 
-        raw = extract(pdf, page, directory, ocr)
+        raw = extract(pdf, page, directory, ocr, topology)
     else:
         raw = export(pdf, page, directory)
     extended = profile == "actuator" or (
@@ -70,7 +78,13 @@ def main():
     parser.add_argument(
         "--ocr", action="store_true", help="使用本地 Tesseract 补读英文标注"
     )
+    parser.add_argument(
+        "--topology",
+        action="store_true",
+        help="含自适应识别，按管口、分支和箭头追踪页内路线",
+    )
     args = parser.parse_args()
+    args.adaptive = args.adaptive or args.topology
     if args.ocr and not args.adaptive:
         parser.error("--ocr 需要 --adaptive")
     if args.page < 1:
@@ -83,6 +97,7 @@ def main():
         args.with_program,
         args.adaptive,
         args.ocr,
+        args.topology,
     )
     print(json.dumps({k: len(graph[k]) for k in ("objects", "links", "delivery")}))
 

@@ -37,7 +37,7 @@ if(network){
  el('network').hidden=false;
  el('paths').hidden=true;
  const route=el('route');
- const names={valve:'阀门',meter:'流量元件',tank:'储罐',terminal:'接续框',basin:'池体'};
+ const names={pump:'泵',filter:'过滤器',valve:'阀门',meter:'流量元件',tank:'储罐',terminal:'图纸边界',basin:'池体'};
  const conflicts=new Set(network.portConflicts);
  el('contacts').textContent=network.actuatorContacts.map(a=>
    a.valve+' 与 '+a.outlet+' 之间的第 '+a.pen+' 笔接触执行器，与阀体中心相差 '+a.offsetY+' 个 PDF 点，'+(conflicts.has(a.valve)?'管口登记有冲突':'未作为阀体管口')
@@ -52,11 +52,11 @@ if(network){
    let offset=0;
    for(const [i,k] of r.order.entries()){
      const o=network.objects[k], row=el('routeRows').insertRow();
-     const ports=o.ports.map(p=>Number(p.source.split('-').at(-1))+' ('+p.point.join(', ')+')');
+     const ports=o.ports.map(p=>(p.direction==='in'?'入口 ':p.direction==='out'?'出口 ':'')+Number(p.source.split('-').at(-1))+' ('+p.point.join(', ')+')');
      const count=r.points[i]?.length-1 || 0;
      const pens=r.pens.slice(offset,offset+count);
      offset+=count;
-     for(const value of [k,o.tag||o.name||names[o.kind]||o.kind,ports.join('、'),pens.join('、')||'终点']){
+     for(const value of [k,[names[o.kind]||o.kind,o.tag||o.name].filter(Boolean).join(' · '),ports.join('、'),pens.join('、')||'终点']){
        row.insertCell().textContent=value;
      }
    }

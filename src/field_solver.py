@@ -35,6 +35,7 @@ def where(block, item, raw):
 
 def ports_graph(objs, lines):
     # 只连接真实工艺端点。对中间设备，单独记录两个口之间是否可以穿越。
+    arrows = {e["id"] for e in lines if e["flow"] and not e.get("inferred")}
     graph = defaultdict(list)
     for e in lines:
         graph[tuple(e["a"])].append((tuple(e["b"]), e["id"], 1 if e["flow"] else 0))
@@ -69,7 +70,7 @@ def ports_graph(objs, lines):
                                 paths=path,
                                 points=pts,
                                 flow=bool(signs),
-                                arrow=bool(votes),
+                                arrow=not arrows.isdisjoint(path),
                             )
                         )
                     continue

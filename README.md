@@ -8,6 +8,8 @@
 
 跨项目图纸可用 `--adaptive` 分别识别设备本体和管段，再验证端面接触。可选 `--ocr` 在本地补读英文标注。详见[架构、失败案例与 15 页复验结果](docs/adaptive.md)。
 
+追踪有分支的工艺管线可对本地转换或 DSH 使用 `--topology`，已包含 `--adaptive`。详见[管口、分支与页内路线核对](docs/topology.md)。
+
 ## 快速运行
 
 在 Linux 上使用 Python 3.10 或更高版本，并安装 Poppler 的 `pdftocairo`。以下示例使用 Ubuntu 或 Debian。示例图由脚本生成，无需下载工程图或连接模型。

@@ -6,6 +6,7 @@ from io import BytesIO
 
 from PIL import Image
 
+from field_geometry import segment
 from runtime import center
 from sheet import number
 
@@ -42,6 +43,15 @@ def commands(s, g, box, draft=None):
 
     for e in g["links"]:
         path("M" + " L".join(f"{x} {y}" for x, y in e["points"]), "#058156", 2.1)
+    if getattr(s, "raw", {}).get("adaptive", {}).get("topology"):
+        for k in {
+            number(pid) for e in g["links"] if e.get("arrow") for pid in e["paths"]
+        }:
+            p = s.paths[k]
+            if len(p.get("subpaths", [])) == 1 and p["commands"].count("L") == 3:
+                vs = segment(p)
+                if len(vs) == 4 and vs[0] == vs[-1]:
+                    path(p["commands"], "#058156", 1, "#058156")
     for o in g["objects"]:
         for k in o["paths"]:
             pen(number(k), "#074b83")

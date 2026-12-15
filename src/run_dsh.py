@@ -157,7 +157,13 @@ def main():
         help="按页识别设备轮廓，核查管口，包含程序复核",
     )
     p.add_argument("--ocr", action="store_true", help="使用本地 Tesseract 补读英文标注")
+    p.add_argument(
+        "--topology",
+        action="store_true",
+        help="含自适应识别，按管口、分支和箭头追踪页内路线",
+    )
     args = p.parse_args()
+    args.adaptive = args.adaptive or args.topology
     if args.ocr and not args.adaptive:
         p.error("--ocr 需要 --adaptive")
     if (
@@ -174,6 +180,7 @@ def main():
         out,
         adaptive=args.adaptive,
         ocr=args.ocr,
+        topology=args.topology,
     )
     g = desk.g
     if args.with_program or args.adaptive:

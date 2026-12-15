@@ -71,6 +71,8 @@ class Page:
                 continue
             x, y, b, c = o["bbox"]
             faces = [[x, (y + c) / 2], [b, (y + c) / 2]]
+            if o.get("form") == "overlay":
+                faces = o["evidence"]["faces"]
             touches = [
                 sorted(
                     {
@@ -94,11 +96,21 @@ class Page:
                 )
                 for p in o["ports"]
             )
+            if o.get("form") == "overlay":
+                valid = valid and all(
+                    sum(dist(face, p["point"]) < 0.02 for p in o["ports"]) == 1
+                    for face in faces
+                )
+            expected = (
+                sorted(sum(touches, []))
+                if o.get("form") == "overlay"
+                else sorted(set(sum(touches, [])))
+            )
             out[short(o["id"])] = dict(
                 registered=old,
                 left=touches[0],
                 right=touches[1],
-                conflict=not valid or sorted(set(sum(touches, []))) != old,
+                conflict=not valid or expected != old,
             )
         return out
 

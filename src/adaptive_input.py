@@ -68,7 +68,7 @@ def recognize_text(pdf, page):
         return words((Path(folder) / "text.tsv").read_text(), scale, pix.width, rotated)
 
 
-def extract(pdf, page, out, ocr=False):
+def extract(pdf, page, out, ocr=False, topology=False):
     try:
         raw = export(pdf, page, out)
     except ValueError as error:
@@ -93,5 +93,7 @@ def extract(pdf, page, out, ocr=False):
         ocr=ocr,
         words=recognize_text(pdf, page) if ocr else [],
     )
+    if topology:
+        raw["adaptive"]["topology"] = True
     save(out / "raw-paths.json", raw)
     return raw
