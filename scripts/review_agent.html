@@ -16,7 +16,7 @@ a{color:#075d61}h1{margin:0;font-size:24px}section{background:white;padding:16px
 const {rows,report}=/*DATA*/;
 const el=id=>document.getElementById(id),format=o=>JSON.stringify(o,null,2);
 const state=report.independent;
-el('verdict').textContent='整页'+state.sheet+' · '+(report.stop==='submitted'?'模型已提交验收':'调用上限已到，未提交验收')+' · '+rows.length+' 次决策'+(report.pendingDraft?' · 未决草稿未计入最终图':'');
+el('verdict').textContent='整页'+state.sheet+' · '+(report.stop==='submitted'?'模型已提交验收':'尚未提交验收')+' · '+rows.length+' 次决策'+(report.pendingDraft?' · 未决草稿未计入最终图':'');
 el('paths').textContent='最终输送路线 '+(report.delivery.map(x=>x.join(' → ')).join('　 /　 ')||'无');
 el('report').textContent=format(report);
 const c=state.checks;
@@ -29,7 +29,7 @@ function show(i){
  const r=rows[i];
  el('prev').disabled=i===0;el('next').disabled=!r;
  el('pic').src=r?r.image:'final.png';el('pic').classList.remove('large');
- el('info').textContent=r?(r.visual?'模型收到的操作前视图':'本次仅发送文字，图为操作前状态')+' · 操作后版本 '+r.version:'左侧为原图，右侧为最终正式图';
+ el('info').textContent=r?(r.caption||(r.visual?'模型收到的操作前视图':'本次仅发送文字，图为操作前状态'))+' · 操作后版本 '+r.version:'左侧为原图，右侧为最终正式图';
  el('reason').textContent=r?(r.action.why||'无有效依据'):'';
  el('details').hidden=!r;
  el('record').textContent=r?format({action:r.action,result:r.result}):'';

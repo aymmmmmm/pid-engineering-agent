@@ -253,6 +253,27 @@ def divider(s, owner, p):
     )
 
 
+def meter_lead(s, ins, meter, pen):
+    if (
+        ins["kind"] != "instrument"
+        or meter["kind"] != "meter"
+        or not ins.get("tag")
+        or ins["tag"] != meter.get("tag")
+        or axis(pen) != 1
+        or not 0 < pen["strokeWidth"] < 1
+    ):
+        return False
+    for v, z, edge in zip(
+        [ins, meter], sorted(points(pen), key=lambda z: z[1]), (3, 1)
+    ):
+        b = v["bbox"]
+        if dist(z, [center(b)[0], b[edge]]) >= 0.48 or not any(
+            on_stroke(z, s.paths[number(k)]) for k in v["paths"]
+        ):
+            return False
+    return True
+
+
 def assemble(s, g, op, seen):
     kind = op["kind"]
     ids = expand(op["pens"])
@@ -265,7 +286,7 @@ def assemble(s, g, op, seen):
     ends = op["ends"]
     require(
         isinstance(ends, list)
-        and len(ends) == len(set(ends)) == (2 if kind == "dash" else 1),
+        and len(ends) == len(set(ends)) == (2 if kind in ("dash", "meterLead") else 1),
         "归属或端点数量错误",
     )
     owners = [items[k] for k in ends]
@@ -294,6 +315,20 @@ def assemble(s, g, op, seen):
                 )
                 break
         require("nodes" in o, "两端未实接所报对象")
+    elif kind == "meterLead":
+        require(
+            len(pens) == 1 and meter_lead(s, *owners, pens[0]),
+            "单根引线须同时贴合仪表和同位号表体",
+        )
+        tips = sorted(points(pens[0]), key=lambda z: z[1])
+        o.update(
+            nodes=[v["id"] for v in owners],
+            touch=[
+                next(k for k in v["paths"] if on_stroke(z, s.paths[number(k)]))
+                for v, z in zip(owners, tips)
+            ],
+            tips=[list(z) for z in tips],
+        )
     elif kind == "divider":
         require(
             len(pens) == 1 and divider(s, owners[0], pens[0]),

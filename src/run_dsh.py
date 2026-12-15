@@ -1,0 +1,158 @@
+"""运行单页 DSH 工程图 Agent，仅启用本地 P&ID MCP。"""
+
+import argparse
+import os
+import sys
+import tempfile
+from importlib.metadata import version
+from pathlib import Path
+
+from agent import prepare_page
+from dsh_transport import MODEL, Gateway
+from pid_mcp import TOOLS, Workspace
+from vision import digest, read, save
+
+HERE = Path(__file__).resolve().parent
+SKILL = HERE.parent / "skills/pid-review/SKILL.md"
+
+
+def start_session(out, s, g, goal, budget, timeout):
+    out = out.resolve()
+    source = {k: s.raw[k] for k in ("sha256", "page", "width", "height")}
+    save(out / "start.json", dict(g, source=source))
+    w = Workspace(out)
+    w.export()
+    w.image.close()
+    return run(out, goal, os.environ["PID_MODEL_URL"], budget, timeout)
+
+
+def config(out):
+    return [
+        dict(
+            id="llm-deepseek",
+            config=dict(
+                models=[
+                    dict(
+                        id=MODEL,
+                        name=MODEL,
+                        contextWindow=131072,
+                        maxTokens=2400,
+                        inputModalities=["text", "image"],
+                    )
+                ]
+            ),
+        ),
+        *[
+            dict(id=name, disabled=True)
+            for name in (
+                "persistent-bash",
+                "persistent-pwsh",
+                "tool-fs",
+                "tool-working-directory",
+                "mcp-resources",
+            )
+        ],
+        dict(id="session-log-deepseek", config=dict(enabled=False)),
+        dict(
+            insert=[
+                dict(
+                    id="mcp-pid",
+                    name="@deepseek-ai/dsh-mcp-client",
+                    config=dict(
+                        serverName="pid",
+                        transport="stdio",
+                        command=sys.executable,
+                        args=[str(HERE / "pid_mcp.py"), str(out)],
+                        startupTimeoutMs=30000,
+                        toolCallTimeoutMs=90000,
+                        failOnStartupError=True,
+                        reconnect=dict(enabled=False),
+                    ),
+                )
+            ]
+        ),
+    ]
+
+
+def run(out, goal, url, budget, timeout):
+    from deepseek_harness import DeepSeekHarness
+
+    skill = SKILL.read_text()
+    prompt = goal + "\n" + skill.split("---", 2)[-1].strip()
+    log = dict(
+        sdk=version("deepseek-harness-sdk"),
+        runtime=version("deepseek-harness-runtime-bin"),
+        mcp=version("mcp"),
+        model=MODEL,
+        skill=SKILL.parent.name,
+        skillSha256=digest(skill.encode()),
+        goal=goal,
+        budget=budget,
+    )
+    gw = Gateway(out, url, TOOLS, budget, timeout)
+    try:
+        with tempfile.TemporaryDirectory(prefix="pid-dsh-") as work, gw:
+            base = Path(work)
+            cwd = base / "empty"
+            cwd.mkdir()
+            patch = base / "patch.json"
+            save(patch, config(out))
+            with DeepSeekHarness(
+                dsh_home=str(base / "home"),
+                cwd=str(cwd),
+                runtime_cwd=str(cwd),
+                profile="sdk-minimal",
+                patches=(str(patch),),
+                provider="deepseek-official",
+                base_url=gw.base,
+                api_key=gw.key,
+                model=MODEL,
+                max_tokens=2400,
+                initialize_timeout_seconds=45,
+                request_timeout_seconds=timeout,
+            ) as harness:
+                result = harness.start_session().run(prompt)
+                log["finish"] = result.finish_reason
+    except Exception as exc:
+        log["error"] = type(exc).__name__
+        raise
+    finally:
+        log.update(
+            gatewayError=gw.error,
+            requests=len(gw.log),
+            submitted=(out / "submitted.json").exists(),
+        )
+        save(out / "dsh.json", log)
+        print(log, flush=True)
+    if not log["submitted"] or gw.error or log.get("finish") == "error":
+        raise RuntimeError("DSH 未完成有效提交或模型调用失败，详见 dsh.json")
+    return read(out / "report.json")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("pdf", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument(
+        "--goal",
+        default="自主核查单页工程对象、管线追踪和原图差异，按证据修复并提交全页验收。",
+    )
+    p.add_argument("--budget", type=int, default=24)
+    p.add_argument("--timeout", type=int, default=480)
+    p.add_argument("--live", action="store_true")
+    args = p.parse_args()
+    if (
+        min(args.page, args.timeout, args.budget) < 1
+        or not args.live
+        or not os.getenv("PID_MODEL_URL")
+    ):
+        p.error("页码、轮数和超时须为正，需显式 --live 并配置已授权的 PID_MODEL_URL")
+    out = args.out.resolve()
+    out.mkdir(exist_ok=False, parents=True)
+    s, desk = prepare_page(args.pdf.resolve(strict=True), args.page, out)
+    start_session(out, s, desk.g, args.goal, args.budget, args.timeout)
+
+
+if __name__ == "__main__":
+    main()

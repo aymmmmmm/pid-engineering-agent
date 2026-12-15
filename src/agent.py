@@ -103,32 +103,11 @@ def run(desk, original, client, root, budget, goal):
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pdf", type=Path)
-    parser.add_argument("--page", type=int, default=1)
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--start", type=Path)
-    parser.add_argument("--budget", type=int, default=24)
-    parser.add_argument(
-        "--goal",
-        default="逐对象和管口对照原图，检查并修复整页工程对象与管线追踪，给出证据及待核项。",
-    )
-    parser.add_argument("--cache", type=Path)
-    parser.add_argument("--live", action="store_true")
-    args = parser.parse_args()
-    if args.page < 1 or args.budget < 1:
-        parser.error("页码和调用上限必须为正")
-    if args.live and not os.environ.get("PID_MODEL_URL"):
-        parser.error("实跑需要指定 PID_MODEL_URL")
-    if not args.live and not args.cache:
-        parser.error("请指定离线 --cache 或显式使用 --live")
-    root = args.out
-    root.mkdir(exist_ok=False, parents=True)
-    raw = export(args.pdf, args.page, root)
+def prepare_page(pdf, page, root, start=None):
+    raw = export(pdf, page, root)
     s = Page(raw)
-    if args.start:
-        g = read(args.start)
+    if start:
+        g = read(start)
         if any(
             g.get("source", {}).get(k) != raw[k]
             for k in ("sha256", "page", "width", "height")
@@ -149,15 +128,48 @@ def main():
             "216",
             "-singlefile",
             "-f",
-            str(args.page),
+            str(page),
             "-l",
-            str(args.page),
-            str(args.pdf),
+            str(page),
+            str(pdf),
             str(root / "source"),
         ],
         check=True,
     )
-    client = Client(root, args.cache or root / "responses", args.live)
+    return s, desk
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pdf", type=Path)
+    parser.add_argument("--page", type=int, default=1)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--start", type=Path)
+    parser.add_argument("--budget", type=int, default=24)
+    parser.add_argument(
+        "--goal",
+        default="逐对象和管口对照原图，检查并修复整页工程对象与管线追踪，给出证据及待核项。",
+    )
+    parser.add_argument("--cache", type=Path)
+    parser.add_argument("--timeout", type=int, default=480)
+    parser.add_argument("--live", action="store_true")
+    args = parser.parse_args()
+    if args.page < 1 or args.budget < 1:
+        parser.error("页码和调用上限必须为正")
+    if args.live and not os.environ.get("PID_MODEL_URL"):
+        parser.error("实跑需要指定 PID_MODEL_URL")
+    if not args.live and not args.cache:
+        parser.error("请指定离线 --cache 或显式使用 --live")
+    if args.live and (args.cache or args.timeout < 1):
+        parser.error("DSH 实跑不能使用历史缓存，超时须为正数")
+    root = args.out
+    root.mkdir(exist_ok=False, parents=True)
+    s, desk = prepare_page(args.pdf, args.page, root, args.start)
+    if args.live:
+        from run_dsh import start_session
+
+        return start_session(root, s, desk.g, args.goal, args.budget, args.timeout)
+    client = Client(root, args.cache, False)
     with Image.open(root / "source.png") as original:
         print(
             dump(run(desk, original, client, root, args.budget, args.goal)), flush=True

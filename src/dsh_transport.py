@@ -1,0 +1,300 @@
+"""在本机适配 DSH Messages 和 dsv41 Chat Completions，保留 MCP 返回的图像。"""
+
+import base64
+import gzip
+import hashlib
+import json
+import secrets
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+from vision import NoRedirect, read, save
+
+MODEL = "dsv41"
+
+
+def content(blocks):
+    if isinstance(blocks, str):
+        return blocks
+    return "\n".join(b["text"] for b in blocks if b["type"] == "text")
+
+
+def convert(body, tools, remaining):
+    """工具结果在 Chat Completions 中分为原始文字和紧随其后的图片消息。"""
+    messages = []
+    if body.get("system"):
+        messages.append(dict(role="system", content=content(body["system"])))
+    pictures = []
+    for msg in body["messages"]:
+        parts = msg["content"]
+        if isinstance(parts, str):
+            messages.append(dict(role=msg["role"], content=parts))
+            continue
+        if msg["role"] == "assistant":
+            calls = [
+                dict(
+                    id=b["id"],
+                    type="function",
+                    function=dict(
+                        name=b["name"],
+                        arguments=json.dumps(b["input"], ensure_ascii=False),
+                    ),
+                )
+                for b in parts
+                if b["type"] == "tool_use"
+            ]
+            reply = dict(role="assistant", content=content(parts))
+            if calls:
+                reply["tool_calls"] = calls
+            messages.append(reply)
+            continue
+        for block in parts:
+            if block["type"] == "tool_result":
+                data = block["content"]
+                messages.append(
+                    dict(
+                        role="tool",
+                        tool_call_id=block["tool_use_id"],
+                        content=content(data),
+                    )
+                )
+                if isinstance(data, list):
+                    for item in data:
+                        if item["type"] == "image":
+                            src = item["source"]
+                            if src["type"] != "base64" or src["media_type"] not in (
+                                "image/png",
+                                "image/jpeg",
+                            ):
+                                raise ValueError("不支持的图像来源")
+                            pictures.append((len(messages), src))
+        if content(parts):
+            messages.append(dict(role="user", content=content(parts)))
+    # 仅保留最近一张工具视图，早期文字与会话决定仍保留。
+    image_hash = None
+    if pictures:
+        at, src = pictures[-1]
+        image_hash = hashlib.sha256(
+            base64.b64decode(src["data"], validate=True)
+        ).hexdigest()
+        url = "data:" + src["media_type"] + ";base64," + src["data"]
+        messages.insert(
+            at,
+            dict(
+                role="user", content=[dict(type="image_url", image_url=dict(url=url))]
+            ),
+        )
+    payload = dict(
+        model=MODEL,
+        messages=messages,
+        temperature=0,
+        max_tokens=2400,
+        stream=False,
+        thinking={"type": "disabled"},
+        chat_template_kwargs=dict(enable_thinking=False, thinking=False),
+    )
+    if tools:
+        available = {t["name"]: t for t in body.get("tools", []) if t["name"] in tools}
+        if set(available) != tools:
+            raise ValueError("DSH 未加载全部 P&ID MCP 工具")
+        payload["tools"] = [
+            dict(
+                type="function",
+                function=dict(
+                    name=k,
+                    description=t.get("description", ""),
+                    parameters=t["input_schema"],
+                ),
+            )
+            for k, t in available.items()
+        ]
+        payload["parallel_tool_calls"] = False
+        payload["tool_choice"] = "auto"
+        messages.append(
+            dict(
+                role="user",
+                content=f"还可请求模型{remaining}次，预留路线复核和提交。请调用一个工具。",
+            )
+        )
+    return payload, image_hash
+
+
+def events(reply, model):
+    choice = reply["choices"][0]
+    if reply["model"] != model or choice["finish_reason"] == "length":
+        raise ValueError("模型不符或输出截断")
+    msg = choice["message"]
+    usage = reply.get("usage") or {}
+    start = dict(
+        id="msg_" + secrets.token_hex(8),
+        type="message",
+        role="assistant",
+        model=model,
+        content=[],
+        stop_reason=None,
+        usage=dict(input_tokens=usage.get("prompt_tokens", 0), output_tokens=0),
+    )
+    yield "message_start", dict(message=start)
+    index = 0
+    if msg.get("content"):
+        yield (
+            "content_block_start",
+            dict(index=index, content_block=dict(type="text", text="")),
+        )
+        yield (
+            "content_block_delta",
+            dict(index=index, delta=dict(type="text_delta", text=msg["content"])),
+        )
+        yield "content_block_stop", dict(index=index)
+        index += 1
+    calls = msg.get("tool_calls") or []
+    for c in calls:
+        f = c["function"]
+        args = f["arguments"]
+        if not isinstance(json.loads(args), dict):
+            raise ValueError("工具参数必须为对象")
+        yield (
+            "content_block_start",
+            dict(
+                index=index,
+                content_block=dict(
+                    type="tool_use", id=c["id"], name=f["name"], input={}
+                ),
+            ),
+        )
+        yield (
+            "content_block_delta",
+            dict(index=index, delta=dict(type="input_json_delta", partial_json=args)),
+        )
+        yield "content_block_stop", dict(index=index)
+        index += 1
+    yield (
+        "message_delta",
+        dict(
+            delta=dict(
+                stop_reason="tool_use" if calls else "end_turn", stop_sequence=None
+            ),
+            usage=dict(output_tokens=usage.get("completion_tokens", 0)),
+        ),
+    )
+    yield "message_stop", {}
+
+
+class Gateway:
+    def __init__(self, root, url, names, budget, seconds):
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            raise ValueError("需要完整模型服务地址")
+        self.url = url
+        self.root = root
+        self.key = secrets.token_hex(32)
+        self.tools = {"mcp__pid__" + n for n in names}
+        self.budget = budget
+        self.deadline = time.monotonic() + seconds
+        self.log = []
+        self.error = None
+        self.lock = threading.Lock()
+
+    def forward(self, body):
+        left = self.budget - len(self.log)
+        timeout = self.deadline - time.monotonic()
+        if left <= 0 or timeout <= 0:
+            raise RuntimeError("模型请求次数或用时已达上限")
+        tools = set() if (self.root / "submitted.json").exists() else self.tools
+        state = self.root / "state.json"
+        if tools and state.exists():
+            check = read(state)
+            zones = check["zonesToInspect"]
+            pending = check["pendingDraft"]
+            trace = check["traceRequired"]
+            reserve = len(zones) + int(trace) + int(pending) + 2
+            if left <= 9:
+                tools = tools - {"mcp__pid__draft", "mcp__pid__try_measured"}
+                if not pending:
+                    tools = tools - {"mcp__pid__decide"}
+            if left <= reserve + 2:
+                required = (
+                    {"decide"}
+                    if pending
+                    else ({"inspect"} if zones else set())
+                    | ({"trace"} if trace else set())
+                )
+                tools = {"mcp__pid__" + name for name in (required or {"submit"})}
+        payload, image = convert(body, tools, left)
+        if tools and state.exists():
+            payload["messages"][-1]["content"] += (
+                f" 正式图尚需核对整区{zones}，草稿待处理={pending}，需重新追踪={trace}。"
+            )
+        raw = json.dumps(payload, ensure_ascii=False).encode()
+        entry = dict(
+            step=len(self.log), image=image, request=hashlib.sha256(raw).hexdigest()
+        )
+        self.log.append(entry)
+        req = urllib.request.Request(
+            self.url, data=raw, headers={"Content-Type": "application/json"}
+        )
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), NoRedirect()
+        )
+        with opener.open(req, timeout=timeout) as r:
+            reply = json.load(r)
+        save(self.root / f"reply-{entry['step']:02}.json", reply)
+        chunks = list(events(reply, MODEL))
+        calls = reply["choices"][0]["message"].get("tool_calls") or []
+        names = [c["function"]["name"] for c in calls]
+        if not set(names) <= tools or len(names) > 1:
+            raise ValueError("模型返回未授权工具或并发调用")
+        entry.update(tools=names, model=reply["model"], usage=reply.get("usage"))
+        save(self.root / "requests.json", self.log)
+        print(entry["step"], names, "image" if image else "text", flush=True)
+        return chunks
+
+    def __enter__(self):
+        gateway = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                if urlsplit(self.path).path != "/v1/messages" or not (
+                    self.headers.get("x-api-key") == gateway.key
+                    or self.headers.get("Authorization") == "Bearer " + gateway.key
+                ):
+                    self.send_error(403)
+                    return
+                try:
+                    data = self.rfile.read(int(self.headers["Content-Length"]))
+                    if data.startswith(b"\x1f\x8b"):
+                        data = gzip.decompress(data)
+                    with gateway.lock:
+                        chunks = gateway.forward(json.loads(data))
+                except Exception as exc:
+                    gateway.error = f"{type(exc).__name__}: {str(exc)[:160]}"
+                    self.send_error(400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for kind, fields in chunks:
+                    line = json.dumps(dict(type=kind, **fields), ensure_ascii=False)
+                    self.wfile.write(f"event: {kind}\ndata: {line}\n\n".encode())
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)

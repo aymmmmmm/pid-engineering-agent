@@ -5,6 +5,11 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "overview": "全页对照",
+    "measure": "测量及列出可核对的修改",
+    "inspect": "分区核对",
+    "try_measured": "按测量编号试改",
+    "decide": "处理修改",
     "record": "登记待核对象",
     "survey": "目视调查",
     "view1": "核对左上区",
@@ -36,27 +41,67 @@ def build(folder):
     def read(f):
         return json.loads((folder / f).read_text())
 
-    calls = read("calls.json")
     history = read("history.json")
     report = read("report.json")
     rows = []
-    for i, (call, h) in enumerate(zip(calls, history, strict=True)):
-        tool = h["action"].get("tool")
-        if i == 0 and "findings" in h["action"]:
-            tool = "survey"
-        reason = h["result"].get("rejected") if isinstance(h["result"], dict) else None
-        rows.append(
-            dict(
-                label=f"{i + 1} · "
-                + LABELS.get(tool, "无效指令")
-                + ("（拒绝）" if reason else ""),
-                image=f"{i:02}.png",
-                visual=call.get("visual", True),
-                version=h["version"],
-                action=h["action"],
-                result=h["result"],
+    if (folder / "dsh.json").exists():
+        report["stop"] = "submitted" if report["submitted"] else "unfinished"
+        sent = {row["image"] for row in read("requests.json") if row["image"]}
+        image = "final.png"
+        for i, h in enumerate(history):
+            tool = h["tool"]
+            action = h["args"]
+            image = h.get("file", image)
+            rejected = isinstance(h["result"], dict) and "rejected" in h["result"]
+            label = LABELS.get(action.get("choice"), LABELS[tool])
+            if "zone" in action:
+                label += " " + action["zone"]
+            if rejected:
+                label += "（拒绝）"
+            caption = (
+                (
+                    "工具返回图像，已发送给模型"
+                    if h.get("image") in sent
+                    else "工具返回图像，未确认送达"
+                )
+                if "file" in h
+                else (
+                    "本次返回文字，显示最近一次工具视图"
+                    if image != "final.png"
+                    else "本次返回文字，显示最终图"
+                )
             )
-        )
+            rows.append(
+                dict(
+                    label=f"{i + 1} · {label}",
+                    image=image,
+                    caption=caption,
+                    action=action,
+                    result=h["result"],
+                    version=h["version"],
+                )
+            )
+    else:
+        calls = read("calls.json")
+        for i, (call, h) in enumerate(zip(calls, history, strict=True)):
+            tool = h["action"].get("tool")
+            if i == 0 and "findings" in h["action"]:
+                tool = "survey"
+            reason = (
+                h["result"].get("rejected") if isinstance(h["result"], dict) else None
+            )
+            rows.append(
+                dict(
+                    label=f"{i + 1} · "
+                    + LABELS.get(tool, "无效指令")
+                    + ("（拒绝）" if reason else ""),
+                    image=f"{i:02}.png",
+                    visual=call.get("visual", True),
+                    version=h["version"],
+                    action=h["action"],
+                    result=h["result"],
+                )
+            )
     data = json.dumps(dict(rows=rows, report=report), ensure_ascii=False).replace(
         "<", "\\u003c"
     )

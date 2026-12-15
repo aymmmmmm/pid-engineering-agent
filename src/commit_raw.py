@@ -34,6 +34,25 @@ def triangle(p):
     return 3 < b - x < 15 and 3 < c - y < 15 and len(set(pts[:3])) == 3
 
 
+def marker_body(s, t):
+    """仪表中心线上可能另有信号笔穿过三角，保留它的独立归属。"""
+    box = t["bbox"]
+    x = center(box)[0]
+    body = []
+    for k, p in s.paths.items():
+        a, b, c, d = p["bbox"]
+        if near_box([a, b], box) < 0.2 and near_box([c, d], box) < 0.2:
+            if (
+                len(points(p)) == 2
+                and abs(a - x) < 0.25
+                and abs(c - x) < 0.25
+                and d - b > 1
+            ):
+                continue
+            body.append(k)
+    return sorted(body)
+
+
 def marker(s, g, a, body):
     parent = by_id(g).get(a.get("owner"))
     require(parent and parent["kind"] == "instrument", "仪表归属错误")
@@ -43,11 +62,7 @@ def marker(s, g, a, body):
     box = t["bbox"]
     require(all(p["bbox"] == box for p in shapes), "混合了多个符号")
     # 原图有重复描边和填充附边。必须由模型明确选择，缺笔时报错而不补写。
-    close = {
-        i
-        for i, p in s.paths.items()
-        if near_box(p["bbox"][:2], box) < 0.2 and near_box(p["bbox"][2:], box) < 0.2
-    }
+    close = set(marker_body(s, t))
     require(set(body) == close, "符号内部原笔画不全或混入引线")
     tip = next((v for v in points(t)[:3] if abs(v[0] - center(box)[0]) < 0.3), None)
     require(

@@ -2,7 +2,7 @@
 
 从单页矢量 PDF 提取文字和笔画，按原图端点组装工程对象，生成可追溯到原笔画的管线关系和有向输送路线。程序同时输出原图查看页和脱离底图的重建图，便于检查缺件与误接。
 
-[本地转换](src/convert.py)无需模型。[工程图 Agent](src/agent.py)接受单页 PDF 和目标，可从已有工程图开始。模型选择工具、提出修改、查看试装结果并决定保留、撤销或继续调查。验收时单独检查当前版本的路线和未解决事项。[开放复查](src/discovery.py)从已有单页运行结果继续，先对照原图独立提出缺项，再自主选择区域、原笔、试改和复核。
+[本地转换](src/convert.py)无需模型。[工程图 Agent](src/agent.py)接受单页 PDF 和目标，可从已有工程图开始。模型选择工具、提出修改、查看试装结果并决定保留、撤销或继续调查。验收时单独检查当前版本的路线和未解决事项。[开放复查](src/discovery.py)从已有单页运行结果继续，由模型自主选择区域、原笔、试改和复核。
 
 ## 快速运行
 
@@ -37,31 +37,33 @@ python src/convert.py drawing.pdf --page 1 --out output/drawing
 
 坐标以页面左上角为原点，单位为 PDF 点。`objects[].paths` 和 `ports[].source` 可回查原笔号。`links` 记录程序找到的直接连接，`routes` 包含局部可达路径，`delivery` 只保留符合方向和起止对象要求的输送路线。几何相交不自动建立三通，仪表信号线不作为工艺管。图纸连通不能判断实际运行状态。
 
-## 自主复查
+## 使用 DSH 自主复查
 
-在已安装 Cairo、Rsvg 和 Python 绑定的环境中，配置有权接收图纸的 dsv41 服务。在线模式会向该服务发送工程图视图、文字、工具结果和任务目标。默认不开启网络。服务地址应为完整的 Chat Completions 接口。
+运行时由 DeepSeek Harness 管理会话，dsv41 查看工程图并选择本地 MCP 工具。[工程复查 Skill](skills/pid-review/SKILL.md) 随会话加载。Codex 教师仅在研发时对照原 PDF 和已完成的运行记录，不参与在线决策，也不向学生发送参考答案。使用经过授权的图纸和服务，将环境变量 `PID_MODEL_URL` 设为完整的 Chat Completions 接口地址。
+
+在 Linux 上使用系统 Python 建立可访问 Cairo 的环境。
 
 ```bash
-python src/agent.py drawing.pdf --page 1 --out output/review --budget 24 --live
+sudo apt-get install poppler-utils python3-venv python3-cairo python3-gi gir1.2-rsvg-2.0 fonts-dejavu-core
+/usr/bin/python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dsh.txt
+python src/run_dsh.py drawing.pdf --page 1 --out output/review --budget 24 --live
 python scripts/review_agent.py output/review
+python scripts/verify_dsh.py output/review
 ```
 
-打开 `output/review/index.html` 查看每次决策。使用已有工程图时可另传 `--start output/drawing/graph.json`，文件摘要、页码和尺寸必须匹配。每次使用新的输出目录。没有授权服务时可运行 `python scripts/test_agent.py -v` 验证决策约束。
+打开 `output/review/index.html` 查看操作、原笔和最终图。最后一条命令仅离线回放本次 MCP 操作。复验需要与实跑一致的渲染环境。原始请求的返回、图像、工程对象和位号均留在运行目录，勿上传到仓库。
 
-[运行条件和验收规则](docs/autonomous.md) · [Pāhala 实跑结果](docs/agent-results.md)
-
-## 从已有结果继续查漏
+`agent.py --live` 同样走 DSH，可传入与 PDF 匹配的起始图。`discovery.py --live` 从上一份运行目录继续复查。两者的 `--cache` 只用于旧实验的离线重放，无法与 DSH 实跑混用。模型不可用时退出并保存已生成的记录。
 
 ```bash
-python src/discovery.py output/review --out output/discovery --live --budget 24
-python scripts/review_agent.py output/discovery
-python src/discovery.py output/review --out output/replay --cache output/discovery/responses --budget 24
-python3 -m unittest discover -s scripts -p 'test_*.py' -v
+python src/agent.py drawing.pdf --start output/drawing/graph.json --out output/from-graph --live
+python src/discovery.py output/review --out output/continued --live
+python -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
-首个参数是上一节生成的运行目录。在线调用前确认其中的原图、提取记录和工程图属于获准发送的同一页。首答不展示漏件候选。测量工具提供原笔及尺寸，模型指定笔号、归属或端点。新类型可登记在 `report.json` 的 `proposed` 中待查。仅通过几何检查、经模型查看试改并保留的内容进入正式图。查看 `index.html` 回放操作和最终路线。
-
-[检查范围、实测和局限](docs/discovery.md)
+[DSH 工具与教师核对方法](docs/autonomous.md) · [DSH 两页实测](docs/dsh-results.md) · [历史自主复查](docs/agent-results.md) · [历史开放复查](docs/discovery.md)
 
 ## 结果和局限
 

@@ -1,6 +1,7 @@
 """不提供缺件候选，由模型在原图和当前图上定位、自行选择原笔。"""
 
 import argparse
+import os
 from math import dist
 from pathlib import Path
 from shutil import copyfile
@@ -417,7 +418,12 @@ def main():
     p.add_argument("--budget", type=int, default=20)
     p.add_argument("--cache", type=Path)
     p.add_argument("--live", action="store_true")
+    p.add_argument("--timeout", type=int, default=480)
     args = p.parse_args()
+    if args.live and (
+        not os.environ.get("PID_MODEL_URL") or args.cache or args.timeout < 1
+    ):
+        p.error("DSH 实跑需 PID_MODEL_URL 和正数超时，不使用历史缓存")
     if args.budget < 1 or (not args.live and not args.cache):
         p.error("需正数上限，指定离线 --cache 或显式 --live")
     s = Page(read(args.start / "raw-paths.json"))
@@ -433,10 +439,24 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     if (args.start / "viewer.html").is_file():
         copyfile(args.start / "viewer.html", args.out / "viewer.html")
-    client = Client(args.out, args.cache or args.out / "responses", args.live)
+
     with Image.open(args.start / "source.png") as image:
         require(image.size == tuple(round(3 * x) for x in s.box[2:]), "原图尺寸不符")
-        run(s, g, image, client, args.out, args.budget, args.goal)
+        if args.live:
+            from run_dsh import start_session
+
+            for filename in ("raw-paths.json", "source.png"):
+                copyfile(args.start / filename, args.out / filename)
+            return start_session(args.out, s, g, args.goal, args.budget, args.timeout)
+        run(
+            s,
+            g,
+            image,
+            Client(args.out, args.cache, False),
+            args.out,
+            args.budget,
+            args.goal,
+        )
 
 
 if __name__ == "__main__":

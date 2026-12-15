@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-from itertools import combinations, product
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -10,63 +9,19 @@ from agent import snapshot
 from commit_raw import require
 from discovery import GOAL, Review
 from drawing_tools import Page, rebuild_all
-from graph_view import intersects
+from geometry_options import enumerate_geometry, identity
 from pen_review import (
     assemble,
-    check_body,
-    contact,
-    divider,
-    endpoints,
     expand,
-    occupied,
-    runs,
 )
 from plant import paths, short
-from raw_page import by_id
 from sheet import number
 from vision import digest, read, save
-
-
-def identity(kind, ends, ids):
-    return (kind, tuple(sorted(ends)), tuple(sorted(ids)))
 
 
 def fact(o):
     ends = o["nodes"] if o["kind"] == "dash" else [o["peer"]]
     return identity(o["kind"], map(short, ends), map(number, o["paths"]))
-
-
-def enumerate_geometry(s, g):
-    """从同一组未占用笔枚举兼容对象、单段和一次折转的组合。"""
-    items = by_id(g)
-    used = occupied(g)
-    free = {k: p for k, p in s.paths.items() if k not in used}
-    results = set()
-    for name, o in items.items():
-        if o["kind"] not in ("instrument", "basin", "tank"):
-            continue
-        kind = "panel" if o["kind"] == "instrument" else "internal"
-        near = [i for i, p in free.items() if intersects(p["bbox"], o["bbox"])]
-        for i in near:
-            if divider(s, o, free[i]):
-                results.add(identity("divider", [name], [i]))
-        for a, b in combinations(near, 2):
-            try:
-                check_body(kind, o, [free[a], free[b]])
-                results.add(identity(kind, [name], [a, b]))
-            except ValueError:
-                pass
-    groups = [ids for ids in runs(s) if len(ids) >= 3 and set(ids) <= free.keys()]
-    for ids in groups + [a + b for a, b in combinations(groups, 2)]:
-        try:
-            tips = endpoints([free[i] for i in ids])
-        except ValueError:
-            continue
-        owners = [[k for k, o in items.items() if contact(s, o, z)] for z in tips]
-        for a, b in product(*owners):
-            if a != b and "instrument" in (items[a]["kind"], items[b]["kind"]):
-                results.add(identity("dash", [a, b], ids))
-    return results
 
 
 def compact(f):

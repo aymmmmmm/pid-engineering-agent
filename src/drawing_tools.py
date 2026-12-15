@@ -2,7 +2,7 @@
 
 from math import dist
 
-from commit_raw import apply, require
+from commit_raw import apply, marker_body, require
 from field_geometry import infrastructure
 from field_solver import Field
 from graph_view import intersects
@@ -30,7 +30,7 @@ def rebuild_all(sheet, objects):
             tips=o["tips"],
         )
         for o in objects
-        if o["kind"] == "dash"
+        if o["kind"] in ("dash", "meterLead")
     )
     return g
 
@@ -131,12 +131,7 @@ class Page:
                     pts = points(p)
                     if len(set(pts)) != 3 or pts[0] != pts[-1]:
                         continue
-                    body = sorted(
-                        k
-                        for k, q in self.paths.items()
-                        if u - 0.1 <= q["bbox"][0] <= q["bbox"][2] <= r + 0.1
-                        and v - 0.1 <= q["bbox"][1] <= q["bbox"][3] <= t + 0.1
-                    )
+                    body = marker_body(self, p)
                     if i == min(body):
                         tip = min(pts, key=lambda q: abs(q[0] - (u + r) / 2))
                         contours.append(

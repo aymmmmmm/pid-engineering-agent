@@ -1,0 +1,391 @@
+"""每个 DSH 会话仅操作启动时指定的一张图。"""
+
+import sys
+from io import BytesIO
+from pathlib import Path
+from typing import Literal
+
+from PIL import Image
+
+from agent import dump, snapshot
+from commit_raw import require
+from drawing_tools import Desk, Page, edit, rebuild_all
+from geometry_options import options
+from graph_view import commands, frame, intersects
+from pen_review import assemble, expand, measurements, occupied
+from plant import inventory, paths
+from raw_page import by_id
+from runtime import union
+from vision import digest, read, save
+
+TOOLS = {
+    "try_measured",
+    "zoom",
+    "record",
+    "overview",
+    "inspect",
+    "measure",
+    "draft",
+    "decide",
+    "trace",
+    "submit",
+}
+
+
+def image_tokens(request):
+    details = (request.get("usage") or {}).get("prompt_tokens_details") or {}
+    return (details.get("multimodal_tokens") or {}).get("image", 0)
+
+
+class Workspace:
+    def __init__(self, root):
+        self.root = root
+        self.s = Page(read(root / "raw-paths.json"))
+        self.start = read(root / "start.json")
+        self.d = Desk(self.s, self.start)
+        self.image = Image.open(root / "source.png")
+        self.history = []
+        self.views = {}
+        self.seen = set()
+        self.trial_image = None
+        self.choices = {}
+        self.proposed = []
+        w, h = self.s.box[2:]
+        self.zones = {
+            name: [x * w / 2, y * h / 2, (x + 1) * w / 2, (y + 1) * h / 2]
+            for name, x, y in [("NW", 0, 0), ("NE", 1, 0), ("SW", 0, 1), ("SE", 1, 1)]
+        }
+
+    def render(self, box):
+        img = frame(self.image, self.s, self.d.current, box, True)
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
+    def draft(self, ops, why):
+        d = self.d
+        require(not d.draft and 1 <= len(ops) <= 40, "请先处理已有草稿，每批1至40项")
+        stage = d.g
+        results = []
+        for op in ops:
+            try:
+                if op["kind"] in ("panel", "divider", "dash", "internal", "meterLead"):
+                    stage = assemble(self.s, stage, op, self.seen)
+                else:
+                    candidate = edit(self.s, stage, [op], why)
+                    require(candidate["objects"] != stage["objects"], "对象没有变化")
+                    stage = rebuild_all(self.s, candidate["objects"])
+                results.append("试装")
+            except (ValueError, KeyError, TypeError, IndexError) as e:
+                results.append("拒绝 " + str(e))
+        if stage == d.g:
+            return dict(results=results, draft=False), None
+        # 只把可重算的工程字段交给 Desk，审查状态单独保存。
+        d.draft = rebuild_all(self.s, stage["objects"])
+        try:
+            picture = self.render(self.s.box)
+        except Exception:
+            d.draft = None
+            raise
+        self.trial_image = digest(picture)
+        changed = [k for k, o in by_id(stage).items() if o != by_id(d.g).get(k)]
+        return dict(
+            results=results,
+            draft=True,
+            changed=changed,
+            before=paths(d.g),
+            after=paths(stage),
+        ), picture
+
+    def action(self, name, args):
+        d = self.d
+        require(not d.finished, "该图已提交")
+        require(args["why"].strip(), "请说明依据")
+        if name == "overview":
+            return dict(
+                objects=inventory(d.current, self.s.box), routes=paths(d.current)
+            ), self.render(self.s.box)
+        if name in ("inspect", "zoom"):
+            require(args.get("offset", 0) >= 0, "起始位置无效")
+            if name == "inspect":
+                zone = args["zone"]
+                box = self.zones[zone]
+            else:
+                d.decide(dict(tool="zoom", **args))
+                box = d.box
+            picture = self.render(box)
+            if name == "inspect" and not d.draft:
+                self.views[zone] = digest(picture)
+            rows = measurements(self.s, d.current, box)
+            rows.sort(key=lambda r: max(r[4] - r[2], r[5] - r[3]), reverse=True)
+            offset = args.get("offset", 0)
+            shown = rows[offset : offset + 35]
+            self.seen.update(i for row in shown for i in expand(row[0]))
+            return dict(
+                box=box,
+                objects=inventory(d.current, box),
+                total=len(rows),
+                pens={r[0]: r[1:] for r in shown},
+            ), picture
+        if name == "record":
+            ids = expand(args["pens"])
+            require(
+                not d.draft
+                and set(ids) <= self.seen
+                and not occupied(d.g).intersection(ids),
+                "只能登记已见的未归属原笔",
+            )
+            require(args["label"].strip(), "请说明缺失对象")
+            pens = [self.s.paths[i] for i in ids]
+            item = dict(
+                label=args["label"],
+                why=args["why"],
+                paths=[p["id"] for p in pens],
+                bbox=union(p["bbox"] for p in pens),
+                version=d.version,
+            )
+            require(
+                not any(v["paths"] == item["paths"] for v in self.proposed), "已登记"
+            )
+            self.proposed.append(item)
+            return item, None
+        if name == "measure":
+            require(not d.draft, "请先处理已有草稿")
+            values = {
+                k: d.decide(dict(tool=k, why=args["why"]))
+                for k in ("forms", "ports", "residual")
+            }
+            self.choices = dict(
+                enumerate(options(self.s, d.g, values.pop("residual")), 1)
+            )
+            for op in self.choices.values():
+                if "pens" in op:
+                    self.seen.update(expand(op["pens"]))
+            contacts = {}
+            for index, op in self.choices.items():
+                if op["kind"] in ("dash", "meterLead"):
+                    trial = assemble(self.s, d.g, op, self.seen)
+                    obj = trial["objects"][-1]
+                    contacts[index] = dict(
+                        tips=obj["tips"],
+                        touchedPens=obj["touch"],
+                        directed=False,
+                        process=False,
+                    )
+            return dict(**values, choices=self.choices, contacts=contacts), None
+        if name == "try_measured":
+            ids = args["ids"]
+            require(
+                ids
+                and len(ids) == len(set(ids))
+                and all(i in self.choices for i in ids),
+                "只能选择当前版本已有且不重复的测量编号",
+            )
+            return self.draft([self.choices[i] for i in ids], args["why"])
+        if name == "draft":
+            return self.draft(args["ops"], args["why"])
+        if name == "decide":
+            choice = args["choice"]
+            if choice == "commit":
+                require(
+                    d.draft and self.trial_image in self.delivered(),
+                    "没有确认模型收到试改图，请勿保留",
+                )
+            old = by_id(d.g)
+            result = d.decide(dict(tool=choice, why=args["why"]))
+            new = by_id(d.g)
+            changed = [
+                rows[k]["bbox"]
+                for rows in (old, new)
+                for k in rows
+                if old.get(k) != new.get(k)
+            ]
+            for z, b in self.zones.items():
+                if any(intersects(b, c) for c in changed):
+                    self.views.pop(z, None)
+            self.trial_image = None
+            self.choices = {}
+            return result, None
+        if name == "trace":
+            require(not d.draft, "请先处理草稿")
+            trace = d.decide(dict(tool="trace", why=args["why"]))
+            return dict(trace=trace, ports=self.s.ports(d.g), audit=d.audit()), None
+        if name == "submit":
+            require(not self.proposed or args["verdict"] != "通过", "尚有自报未决项")
+            notes = args["reviews"]
+            require(
+                set(notes) == set(self.zones)
+                and all(v.strip() for v in notes.values()),
+                "需逐区说明原图核查结果",
+            )
+            require(not self.missing(), "仍有分区未复核")
+            require(
+                rebuild_all(self.s, d.g["objects"]) == d.g, "按原笔重算工程图不一致"
+            )
+            return d.decide(dict(tool="submit", **args)), None
+        raise ValueError("无此工程工具")
+
+    def delivered(self):
+        f = self.root / "requests.json"
+        if not f.exists():
+            return set()
+        return {r["image"] for r in read(f) if r.get("image") and image_tokens(r) > 0}
+
+    def missing(self):
+        delivered = self.delivered()
+        return [
+            z
+            for z in self.zones
+            if not self.views.get(z) or self.views[z] not in delivered
+        ]
+
+    def call(self, name, args):
+        before = snapshot(self.d.current)
+        try:
+            result, picture = self.action(name, args)
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            result, picture = dict(rejected=str(exc)), None
+        record = dict(
+            tool=name,
+            args=args,
+            result=result,
+            version=self.d.version,
+            before=before,
+            after=snapshot(self.d.current),
+            formal=snapshot(self.d.g),
+        )
+        missing = self.missing()
+        if picture:
+            file = f"view-{len(self.history):02}.png"
+            (self.root / file).write_bytes(picture)
+            record.update(file=file, image=digest(picture))
+            if name == "inspect" and self.views.get(args["zone"]) == record["image"]:
+                missing = [z for z in missing if z != args["zone"]]
+        self.history.append(record)
+        save(self.root / "history.json", self.history)
+        if self.d.finished or before != record["after"] or name in ("decide", "record"):
+            self.export()
+        if self.d.finished:
+            save(self.root / "submitted.json", self.d.submission)
+        state = dict(
+            result=result,
+            version=self.d.version,
+            pendingDraft=bool(self.d.draft),
+            zonesToInspect=missing,
+            traceRequired="trace" not in self.d.checks,
+        )
+        save(
+            self.root / "state.json", {k: v for k, v in state.items() if k != "result"}
+        )
+        return state, picture
+
+    def export(self):
+        d = self.d
+        audit = d.audit()
+        if not d.finished or self.missing():
+            audit["sheet"] = "待核"
+        g = dict(d.g, source=self.start["source"], review=audit["sheet"])
+        save(self.root / "final.json", g)
+        save(
+            self.root / "report.json",
+            dict(
+                submitted=d.finished,
+                model=d.submission,
+                independent=audit,
+                delivery=paths(g),
+                version=d.version,
+                pendingDraft=bool(d.draft),
+                proposed=self.proposed,
+                views=self.views,
+                missing=self.missing(),
+            ),
+        )
+        _, _, w, h = self.s.box
+        svg = commands(self.s, g, self.s.box)
+        (self.root / "final.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">{svg}</svg>'
+        )
+        frame(self.image, self.s, g, self.s.box, True).save(self.root / "final.png")
+
+
+def serve(root):
+    from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp import Image as ToolImage
+
+    server = FastMCP("pid", log_level="WARNING")
+    work = Workspace(root)
+
+    def invoke(name, args):
+        args.pop("invoke", None)
+        value, picture = work.call(name, args)
+        return (
+            [dump(value), ToolImage(data=picture, format="png")]
+            if picture
+            else dump(value)
+        )
+
+    @server.tool()
+    def overview(why: str):
+        """查看完整原图与重建、已有对象和输送路线。对象列为ID、类型、位号、中心百分比、端口笔号、归属。"""
+        return invoke("overview", locals())
+
+    @server.tool()
+    def inspect(
+        zone: Literal["NW", "NE", "SW", "SE"],
+        why: str,
+        offset: int = 0,
+    ):
+        """分区查看和测量，NW左上、NE右上、SW左下、SE右下。本工具检查整个分区。局部请调用zoom。pens键为笔号或连续范围，值为形状、PDF坐标框和线宽。"""
+        return invoke("inspect", locals())
+
+    @server.tool()
+    def zoom(rect: list[float], why: str, offset: int = 0):
+        """局部放大并查询原笔。rect为全页百分比[左,上,右,下]。局部不能代替整区核对。"""
+        return invoke("zoom", locals())
+
+    @server.tool()
+    def record(label: str, pens: str, why: str):
+        """登记工具候选外的自定义新对象及未归属原笔，等待核验，不改正式图。"""
+        return invoke("record", locals())
+
+    @server.tool()
+    def measure(why: str):
+        """测量全图对象与非介质引线。返回待确认构件choices及其原笔号、归属和端点。可用try_measured按编号试改。"""
+        return invoke("measure", locals())
+
+    @server.tool()
+    def try_measured(ids: list[int], why: str):
+        """按measure返回的choices编号批量试改。只填写选中的整数编号，可同时选择不同种类的项。返回重建对照，变更须再确认。"""
+        return invoke("try_measured", locals())
+
+    @server.tool()
+    def draft(ops: list[dict], why: str):
+        """自主补充测量以外的试改并看重建图。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        return invoke("draft", locals())
+
+    @server.tool()
+    def decide(choice: Literal["commit", "discard", "undo"], why: str):
+        """确认保留、放弃试改、撤销上一次保留。"""
+        return invoke("decide", locals())
+
+    @server.tool()
+    def trace(why: str):
+        """重新追踪正式图的介质路线、实际端口、折点和未决项。"""
+        return invoke("trace", locals())
+
+    @server.tool()
+    def submit(
+        reviews: dict[str, str],
+        routes: list[list[str]],
+        verdict: Literal["待核", "不通过", "通过"],
+        remaining: list[str],
+        why: str,
+    ):
+        """提交当前正式图。reviews四键NW NE SW SE，routes逐条填trace的order数组，待核须说明remaining。"""
+        return invoke("submit", locals())
+
+    server.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    serve(Path(sys.argv[1]))
