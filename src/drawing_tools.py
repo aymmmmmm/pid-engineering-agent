@@ -19,6 +19,19 @@ def rebuild_all(sheet, objects):
         for o in objects
         if o["kind"] == "instrumentLead"
     ]
+    g["instrumentLinks"].extend(
+        dict(
+            src=o["nodes"][0],
+            dst=o["nodes"][1],
+            paths=o["paths"],
+            process=False,
+            directed=False,
+            touch=o["touch"],
+            tips=o["tips"],
+        )
+        for o in objects
+        if o["kind"] == "dash"
+    )
     return g
 
 
@@ -240,7 +253,8 @@ class Desk:
         if unexplained or free_text:
             limits.append(f"未归属{unexplained}笔、{free_text}词，含可能的图框与注释")
         if any(
-            o["kind"] in ("instrument", "power", "instrumentLead") for o in g["objects"]
+            o["kind"] in ("instrument", "power", "instrumentLead", "dash")
+            for o in g["objects"]
         ):
             limits.append("信号与联锁逻辑未验证")
         if self.draft is not None:

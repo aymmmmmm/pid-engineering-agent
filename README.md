@@ -2,7 +2,7 @@
 
 从单页矢量 PDF 提取文字和笔画，按原图端点组装工程对象，生成可追溯到原笔画的管线关系和有向输送路线。程序同时输出原图查看页和脱离底图的重建图，便于检查缺件与误接。
 
-仓库有两个入口。[本地转换](src/convert.py)无需模型。[工程图 Agent](src/agent.py)接受单页 PDF 和目标，可从已有工程图开始。模型选择工具、提出修改、查看试装结果并决定保留、撤销或继续调查。验收时单独检查当前版本的路线和未解决事项。
+[本地转换](src/convert.py)无需模型。[工程图 Agent](src/agent.py)接受单页 PDF 和目标，可从已有工程图开始。模型选择工具、提出修改、查看试装结果并决定保留、撤销或继续调查。验收时单独检查当前版本的路线和未解决事项。[开放复查](src/discovery.py)从已有单页运行结果继续，先对照原图独立提出缺项，再自主选择区域、原笔、试改和复核。
 
 ## 快速运行
 
@@ -49,6 +49,19 @@ python scripts/review_agent.py output/review
 打开 `output/review/index.html` 查看每次决策。使用已有工程图时可另传 `--start output/drawing/graph.json`，文件摘要、页码和尺寸必须匹配。每次使用新的输出目录。没有授权服务时可运行 `python scripts/test_agent.py -v` 验证决策约束。
 
 [运行条件和验收规则](docs/autonomous.md) · [Pāhala 实跑结果](docs/agent-results.md)
+
+## 从已有结果继续查漏
+
+```bash
+python src/discovery.py output/review --out output/discovery --live --budget 24
+python scripts/review_agent.py output/discovery
+python src/discovery.py output/review --out output/replay --cache output/discovery/responses --budget 24
+python3 -m unittest discover -s scripts -p 'test_*.py' -v
+```
+
+首个参数是上一节生成的运行目录。在线调用前确认其中的原图、提取记录和工程图属于获准发送的同一页。首答不展示漏件候选。测量工具提供原笔及尺寸，模型指定笔号、归属或端点。新类型可登记在 `report.json` 的 `proposed` 中待查。仅通过几何检查、经模型查看试改并保留的内容进入正式图。查看 `index.html` 回放操作和最终路线。
+
+[检查范围、实测和局限](docs/discovery.md)
 
 ## 结果和局限
 

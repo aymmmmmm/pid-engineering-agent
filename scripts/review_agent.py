@@ -5,6 +5,16 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "record": "登记待核对象",
+    "survey": "目视调查",
+    "view1": "核对左上区",
+    "view2": "核对右上区",
+    "view3": "核对左下区",
+    "view4": "核对右下区",
+    "read": "局部测量",
+    "keep": "保留",
+    "drop": "放弃",
+    "finish": "提交验收",
     "objects": "查看对象",
     "zoom": "局部对照",
     "strokes": "查看原笔",
@@ -32,6 +42,8 @@ def build(folder):
     rows = []
     for i, (call, h) in enumerate(zip(calls, history, strict=True)):
         tool = h["action"].get("tool")
+        if i == 0 and "findings" in h["action"]:
+            tool = "survey"
         reason = h["result"].get("rejected") if isinstance(h["result"], dict) else None
         rows.append(
             dict(
