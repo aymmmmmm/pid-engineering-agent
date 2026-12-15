@@ -85,6 +85,8 @@ class Vision:
                 ),
             ),
         ]
+        if meta.get("visual") is False:
+            content = content[:1]
         payload = json.dumps(
             dict(
                 model="dsv41",

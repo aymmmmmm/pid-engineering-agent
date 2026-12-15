@@ -2,7 +2,7 @@
 
 从单页矢量 PDF 提取文字和笔画，按原图端点组装工程对象，生成可追溯到原笔画的管线关系和有向输送路线。程序同时输出原图查看页和脱离底图的重建图，便于检查缺件与误接。
 
-仓库提供本地转换工具和一个独立的 Agent 纠错实验。转换任意本地文件时只运行几何与文字规则。Agent 实验针对 Pāhala 两页开发图，依赖本机留存的实验数据。所有结果默认待核。
+仓库有两个入口。[本地转换](src/convert.py)无需模型。[工程图 Agent](src/agent.py)接受单页 PDF 和目标，可从已有工程图开始。模型选择工具、提出修改、查看试装结果并决定保留、撤销或继续调查。验收时单独检查当前版本的路线和未解决事项。
 
 ## 快速运行
 
@@ -37,12 +37,25 @@ python src/convert.py drawing.pdf --page 1 --out output/drawing
 
 坐标以页面左上角为原点，单位为 PDF 点。`objects[].paths` 和 `ports[].source` 可回查原笔号。`links` 记录程序找到的直接连接，`routes` 包含局部可达路径，`delivery` 只保留符合方向和起止对象要求的输送路线。几何相交不自动建立三通，仪表信号线不作为工艺管。图纸连通不能判断实际运行状态。
 
+## 自主复查
+
+在已安装 Cairo、Rsvg 和 Python 绑定的环境中，配置有权接收图纸的 dsv41 服务。在线模式会向该服务发送工程图视图、文字、工具结果和任务目标。默认不开启网络。服务地址应为完整的 Chat Completions 接口。
+
+```bash
+python src/agent.py drawing.pdf --page 1 --out output/review --budget 24 --live
+python scripts/review_agent.py output/review
+```
+
+打开 `output/review/index.html` 查看每次决策。使用已有工程图时可另传 `--start output/drawing/graph.json`，文件摘要、页码和尺寸必须匹配。每次使用新的输出目录。没有授权服务时可运行 `python scripts/test_agent.py -v` 验证决策约束。
+
+[运行条件和验收规则](docs/autonomous.md) · [Pāhala 实跑结果](docs/agent-results.md)
+
 ## 结果和局限
 
 两张开发图从 PDF 重跑所得对象、连接和路线与保存的程序结果逐项一致，合计 54 个主对象、9 个附属构件和 5 条有向输送路线。上述数字只覆盖已核对的项目。纯扫描件、其他项目图例、复杂支路和完整信号网络仍需要单独验证。
 
 - [阶段总结、实测结果与待核问题](docs/results.md)
-- [Agent 修改流程与离线复算](docs/agent.md)
+- [分阶段实验与历史复算](docs/agent.md)
 - [从 PDF 建图的入口](src/convert.py) · [端点追踪](src/field_solver.py) · [按原始笔画修改](src/commit_raw.py)
 
 本仓库只包含代码、说明和用于核对输入的摘要。原始图纸、模型调用记录、生成结果和服务地址均不随仓库发布。
