@@ -86,7 +86,7 @@ def raw_proposals(history, initial, resumed=None):
         name, args, result = row["tool"], row["args"], row["result"]
         if isinstance(result, dict) and "rejected" in result:
             continue
-        if name == "survey" or (name == "zoom" and args.get("raw")):
+        if name in ("survey", "revisit") or (name == "zoom" and args.get("raw")):
             raw.update(map(int, result["pens"]))
         elif name in ("inspect", "zoom"):
             for spec in result["pens"]:
@@ -137,6 +137,48 @@ def measure_start(root):
         desk.image.close()
 
 
+def check_report(submission, graph):
+    """独立从正式图重建预期清单，检查提交中是否有遗漏、多报或端点错配。"""
+    objects = {o["id"]: o for o in graph["objects"]}
+    actual = {}
+    for o in objects.values():
+        if o["kind"] != "glyphSpan":
+            continue
+        name = short(o["id"])
+        actual[name] = dict(
+            id=name,
+            ends=list(map(short, o["anchors"])),
+            tags=[objects[key].get("tag", "") for key in o["anchors"]],
+            topology=o["topology"],
+            **{
+                field: [int(i.split("-")[-1]) for i in o[source]]
+                for field, source in (
+                    ("pens", "paths"),
+                    ("words", "words"),
+                    ("touch", "touch"),
+                )
+            },
+        )
+    reported = submission["formal"]["spans"]
+    if len(reported) != len(actual) or {s["id"]: s for s in reported} != actual:
+        raise ValueError("提交的圆圈段清单与正式对象不符")
+    represented = {s for entries in submission["reviews"].values() for s in entries}
+    if represented != {":".join([k, *o["ends"]]) for k, o in actual.items()}:
+        raise ValueError("逐区意见与正式段及端点不符")
+    routes = [list(map(short, r["order"])) for r in graph["delivery"]]
+    terminals = {r["order"][-1] for r in graph["delivery"]}
+    gaps = [
+        short(k)
+        for k, o in objects.items()
+        if (o.get("role") == "out" and k not in terminals)
+        or (o["kind"] in ("valve", "meter") and len(o["ports"]) != 2)
+    ]
+    if sorted(submission["openEnds"]) != sorted(gaps) or sorted(
+        submission["routes"]
+    ) != sorted(routes):
+        raise ValueError("提交的未贯通端点或路线与正式图不符")
+
+
 def check_spans(root, ref, g, additions, hits, previous=None):
     from verify_dsh import verify
 
@@ -156,6 +198,8 @@ def check_spans(root, ref, g, additions, hits, previous=None):
     ):
         raise ValueError("起始工程图与冻结版本不同")
     replay = verify(root)
+    if load(root / "dsh.json").get("reviewProtocol"):
+        check_report(load(root / "submitted.json"), g)
     if measure_start(first) != ref["initialChoices"]:
         raise ValueError("初始候选与冻结记录不符")
     history = load(root / "history.json")

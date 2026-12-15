@@ -9,6 +9,7 @@ from pathlib import Path
 
 from agent import prepare_page
 from dsh_transport import MODEL, Gateway
+from formal_review import PROTOCOL
 from pid_mcp import TOOLS, Workspace
 from vision import digest, read, save
 
@@ -80,6 +81,7 @@ def run(out, goal, url, budget, timeout):
     skill = SKILL.read_text()
     prompt = goal + "\n" + skill.split("---", 2)[-1].strip()
     log = dict(
+        reviewProtocol=PROTOCOL,
         sdk=version("deepseek-harness-sdk"),
         runtime=version("deepseek-harness-runtime-bin"),
         mcp=version("mcp"),

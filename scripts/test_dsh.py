@@ -97,6 +97,112 @@ class TestDSH(unittest.TestCase):
         data, _ = w.action("zoom", dict(rect=[0, 0, 50, 50], raw=False, why="连续范围"))
         self.assertIn("6-8", data["pens"])
 
+    def test_revisit_only_reads_original_pens(self):
+        w, _ = self.glyph_case()
+        result, picture = w.action("revisit", dict(zone="NW", why="查残留"))
+        self.assertTrue(picture)
+        self.assertEqual(result["marks"], 2)
+        self.assertTrue({6, 7, 8} <= result["pens"].keys())
+        self.assertNotIn("choices", result)
+        self.assertNotIn("ends", result)
+        self.assertFalse(w.d.draft or w.views or w.choices)
+        with self.assertRaises(ValueError):
+            w.action("revisit", dict(zone="NE", why="无字形"))
+
+    def test_confirm_requires_exact_current_objects(self):
+        from formal_review import confirm
+        from drawing_tools import Desk
+
+        w, op = self.glyph_case()
+        w.action("draft", dict(ops=[op], why="试装"))
+        w.d = Desk(w.s, w.d.draft)
+        w.action("measure", dict(why="正式版"))
+        trace = w.action("trace", dict(why="正式版"))[0]
+        reviews = trace["reviews"]
+        self.assertEqual(reviews["NW"], ["A6:E4:E5"])
+        a = dict(
+            why="未经核对的推断",
+            reviews=reviews,
+            routes=paths(w.d.g),
+            openEnds=[],
+            verdict="待核",
+        )
+        for invalid in (
+            [],
+            ["A7:E4:E5"],
+            ["A6:E4:E1"],
+            reviews["NW"] * 2,
+            "十只仪表全部补齐",
+        ):
+            with self.assertRaises(ValueError):
+                confirm(w.d, w.zones, dict(a, reviews=dict(reviews, NW=invalid)))
+        with self.assertRaises(ValueError):
+            confirm(w.d, w.zones, dict(a, openEnds=["E4"]))
+        result = confirm(w.d, w.zones, a)
+        from teacher_check import check_report
+
+        check_report(result, w.d.g)
+        for key, value in (
+            ("openEnds", ["E2"]),
+            ("routes", []),
+            ("reviews", dict(reviews, NW=[])),
+            ("formal", dict(spans=[])),
+        ):
+            with self.assertRaises(ValueError):
+                check_report(dict(result, **{key: value}), w.d.g)
+        self.assertNotIn(a["why"], str(result))
+        self.assertEqual(result["formal"]["spans"][0]["touch"], [4, 5])
+        self.assertEqual(result["formal"]["spans"][0]["pens"], [6, 7, 8])
+        w.d.g["objects"][-1]["touch"].reverse()
+        with self.assertRaises(ValueError):
+            confirm(w.d, w.zones, a)
+
+    def test_discarded_attempt_cannot_be_claimed(self):
+        from formal_review import confirm
+
+        w, op = self.glyph_case()
+        w.action("draft", dict(ops=[op], why="试装"))
+        w.action("decide", dict(choice="discard", why="不保留"))
+        w.action("measure", dict(why="重算"))
+        trace = w.action("trace", dict(why="重算"))[0]
+        self.assertEqual(trace["formalSpans"], [])
+        with self.assertRaises(ValueError):
+            confirm(
+                w.d,
+                w.zones,
+                dict(reviews=dict(trace["reviews"], NW=["A6:E4:E5"]), openEnds=[]),
+            )
+
+    def test_survey_pagination_has_a_pause_without_hiding_other_regions(self):
+        from dsh_transport import repeated_call
+
+        def page(zone, n, version=1):
+            return dict(tool="survey", args=dict(zone=zone, offset=n), version=version)
+
+        history = [page("NW", 0), page("NW", 160)]
+        self.assertIsNone(repeated_call(history))
+        self.assertEqual(repeated_call(history + [page("NW", 320)]), "mcp__pid__survey")
+        self.assertIsNone(repeated_call(history + [page("NE", 0)]))
+        self.assertIsNone(repeated_call(history + [page("NW", 320, 2)]))
+
+    def test_large_view_stays_png_and_gateway_rejects_unexpected_image(self):
+        from dsh_transport import Gateway
+        from PIL import Image
+        from io import BytesIO
+
+        w = self.workspace()
+        with patch("pid_mcp.frame", return_value=Image.new("RGB", (2140, 879))):
+            image = Image.open(BytesIO(w.render(w.s.box)))
+        self.assertEqual(image.format, "PNG")
+        self.assertLessEqual(image.width * image.height, 1_600_000)
+        gw = Gateway(w.root, "http://127.0.0.1:1", set(), 4, 60)
+        with (
+            patch("dsh_transport.convert", return_value=({}, "unexpected")),
+            self.assertRaisesRegex(ValueError, "视图"),
+        ):
+            gw.forward({})
+        self.assertEqual(gw.log, [])
+
     def test_geometry_not_an_edge(self):
         w, op = self.glyph_case()
         result, _ = w.action("draft", dict(ops=[op], why="两个圆圈"))
@@ -191,9 +297,9 @@ class TestDSH(unittest.TestCase):
         args = dict(
             why="核查",
             routes=paths(w.d.g),
-            reviews={z: "已对照" for z in w.zones},
+            reviews={z: [] for z in w.zones},
+            openEnds=[],
             verdict="待核",
-            remaining=["未验证信号"],
         )
         with self.assertRaises(ValueError):
             w.action("submit", args)
@@ -205,6 +311,9 @@ class TestDSH(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.action("submit", args)
         w.action("trace", dict(why="本版路线"))
+        with self.assertRaisesRegex(ValueError, "measure"):
+            w.action("submit", args)
+        w.action("measure", dict(why="本版测量"))
         with self.assertRaises(ValueError):
             w.action("submit", dict(args, routes=[]))
         with self.assertRaises(ValueError):

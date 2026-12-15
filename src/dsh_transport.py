@@ -186,7 +186,7 @@ def events(reply, model):
 
 
 def repeated_call(history):
-    """同一版连续读同一窗口或试改全部失败两次，暂停该工具一轮。"""
+    """同一版重复读图、连续翻页或试改均失败时，暂停对应工具一轮。"""
     if len(history) < 2:
         return None
     prev, last = history[-2:]
@@ -199,11 +199,24 @@ def repeated_call(history):
     ):
         return "mcp__pid__draft"
     if (
-        name not in {"zoom", "survey", "inspect"}
+        name not in {"zoom", "survey", "inspect", "revisit"}
         or prev["tool"] != name
         or prev["version"] != last["version"]
     ):
         return None
+
+    # 翻页时参数不同，连续读完整个密集分区仍可能挤掉修改与验收所需的上下文。
+    if (
+        name == "survey"
+        and len(history) >= 3
+        and all(
+            row["tool"] == "survey"
+            and row["version"] == last["version"]
+            and row["args"]["zone"] == last["args"]["zone"]
+            for row in history[-3:]
+        )
+    ):
+        return "mcp__pid__survey"
 
     def viewport(row):
         return {k: v for k, v in row["args"].items() if k not in ("why", "raw")}
@@ -239,13 +252,15 @@ class Gateway:
             raise RuntimeError("模型请求次数或用时已达上限")
         tools = set() if (self.root / "submitted.json").exists() else self.tools
         state = self.root / "state.json"
+        history = read(self.root / "history.json") if state.exists() else []
         if tools and state.exists():
             check = read(state)
             zones = check["zonesToInspect"]
             pending = check["pendingDraft"]
             trace = check["traceRequired"]
-            reserve = len(zones) + int(trace) + int(pending) + 2
-            repeated = repeated_call(read(self.root / "history.json"))
+            measure = check["measureRequired"]
+            reserve = len(zones) + int(trace) + int(measure) + int(pending) + 2
+            repeated = repeated_call(history)
             if repeated and left > reserve + 2:
                 tools = tools - {repeated}
             if left <= 9:
@@ -258,16 +273,22 @@ class Gateway:
                     if pending
                     else ({"inspect"} if zones else set())
                     | ({"trace"} if trace else set())
+                    | ({"measure"} if measure else set())
                 )
                 tools = {"mcp__pid__" + name for name in (required or {"submit"})}
         payload, image = convert(body, tools, left)
+        expected = next(
+            (row["image"] for row in reversed(history) if row.get("image")), None
+        )
+        if image != expected:
+            raise ValueError("DSH 传来的视图与最近一次 MCP 视图不一致，已停止发送")
         if tools and state.exists():
             payload["messages"][-1]["content"] += (
-                f" 提交前需复核整区{zones}，草稿待处理={pending}，需重新追踪={trace}。"
+                f" 提交前需复核整区{zones}，草稿待处理={pending}，需重新追踪={trace}，需重新测量={measure}。未归属圆圈数 {check['freeMarks']}，含义待查。"
             )
             if repeated and repeated not in tools:
                 payload["messages"][-1]["content"] += (
-                    " 连续两次没有新的结果，本轮请改用其他工具。"
+                    " 连续查询或试改重复，本轮请改用其他工具。可以局部放大，或核对候选和正式版。"
                 )
         raw = json.dumps(payload, ensure_ascii=False).encode()
         entry = dict(

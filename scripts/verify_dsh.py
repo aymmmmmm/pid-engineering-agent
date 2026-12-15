@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from commit_raw import require
 from dsh_transport import MODEL
+from formal_review import PROTOCOL
 from pid_mcp import Workspace, image_tokens
 from vision import digest, read, save
 
@@ -34,7 +35,8 @@ def verify(root):
         work = Path(tmp)
         for name in ("raw-paths.json", "source.png", "start.json"):
             shutil.copyfile(root / name, work / name)
-        session = Workspace(work)
+        require(status.get("reviewProtocol") in (None, PROTOCOL), "不支持的验收协议")
+        session = Workspace(work, strict=status.get("reviewProtocol") == PROTOCOL)
         for step, row in enumerate(calls):
             response = read(root / f"reply-{step:02}.json")
             require(

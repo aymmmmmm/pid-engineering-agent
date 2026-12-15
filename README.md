@@ -63,7 +63,7 @@ python src/discovery.py output/review --out output/continued --live
 python -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
-[DSH 工具与教师核对方法](docs/autonomous.md) · [候选外自主修复实测](docs/independent-review.md) · [DSH 两页实测](docs/dsh-results.md) · [历史自主复查](docs/agent-results.md) · [历史开放复查](docs/discovery.md)
+[DSH 工具与教师核对方法](docs/autonomous.md) · [自主复查与正式图验收](docs/formal-review.md) · [候选外自主修复实测](docs/independent-review.md) · [DSH 两页实测](docs/dsh-results.md) · [历史自主复查](docs/agent-results.md) · [历史开放复查](docs/discovery.md)
 
 ## 结果和局限
 

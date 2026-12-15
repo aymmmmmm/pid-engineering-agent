@@ -11,6 +11,7 @@ from agent import dump, snapshot
 from commit_raw import require
 from drawing_tools import Desk, Page, edit, rebuild_all
 from geometry_options import options
+from formal_review import confirm, evidence, free_marks, revisit
 from graph_view import commands, frame, intersects
 from pen_review import assemble, expand, measurements, occupied, survey
 from plant import inventory, paths
@@ -19,6 +20,7 @@ from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "revisit",
     "survey",
     "try_measured",
     "zoom",
@@ -39,7 +41,8 @@ def image_tokens(request):
 
 
 class Workspace:
-    def __init__(self, root):
+    def __init__(self, root, *, strict=True):
+        self.strict = strict
         self.root = root
         self.s = Page(read(root / "raw-paths.json"))
         self.start = read(root / "start.json")
@@ -59,6 +62,12 @@ class Workspace:
 
     def render(self, box):
         img = frame(self.image, self.s, self.d.current, box, True)
+        # 过大的视图会被 DSH 转成 JPEG。只在生成工具视图时缩放一次。
+        if self.strict and img.width * img.height > 1_600_000:
+            scale = (1_600_000 / (img.width * img.height)) ** 0.5
+            img = img.resize(
+                (int(img.width * scale), int(img.height * scale)), Image.LANCZOS
+            )
         buf = BytesIO()
         img.save(buf, format="PNG")
         return buf.getvalue()
@@ -109,6 +118,11 @@ class Workspace:
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name == "revisit":
+            require(not d.draft, "请先处理草稿")
+            data = revisit(self.s, d.g, self.zones[args["zone"]])
+            self.seen.update(data["pens"])
+            return data, self.render(data["box"])
         if name == "overview":
             return dict(
                 objects=inventory(d.current, self.s.box), routes=paths(d.current)
@@ -228,9 +242,22 @@ class Workspace:
         if name == "trace":
             require(not d.draft, "请先处理草稿")
             trace = d.decide(dict(tool="trace", why=args["why"]))
-            return dict(trace=trace, ports=self.s.ports(d.g), audit=d.audit()), None
+            result = dict(trace=trace, ports=self.s.ports(d.g), audit=d.audit())
+            if self.strict:
+                proof = evidence(self.s, d.g, self.zones)
+                result.update(
+                    formalSpans=proof["spans"],
+                    reviews={z: v["spans"] for z, v in proof["zones"].items()},
+                )
+            return result, None
         if name == "submit":
             require(not self.proposed or args["verdict"] != "通过", "尚有自报未决项")
+            if self.strict:
+                require(not self.missing(), "仍有分区未复核")
+                require(
+                    rebuild_all(self.s, d.g["objects"]) == d.g, "按原笔重算工程图不一致"
+                )
+                return d.decide(confirm(d, self.zones, args)), None
             notes = args["reviews"]
             require(
                 set(notes) == set(self.zones)
@@ -293,6 +320,15 @@ class Workspace:
             zonesToInspect=missing,
             traceRequired="trace" not in self.d.checks,
         )
+        if self.strict:
+            state["measureRequired"] = (
+                not {"forms", "ports", "residual"} <= self.d.checks
+            )
+            state["freeMarks"] = {
+                k: n
+                for k, b in self.zones.items()
+                if (n := len(free_marks(self.s, self.d.g, b)))
+            }
         save(
             self.root / "state.json", {k: v for k, v in state.items() if k != "result"}
         )
@@ -359,6 +395,11 @@ def serve(root):
         return invoke("survey", locals())
 
     @server.tool()
+    def revisit(zone: Literal["NW", "NE", "SW", "SE"], why: str):
+        """自主复查仍有圆圈字形的区域，放大原图和正式图的差异，返回未分组笔号坐标、文字和对象边界。不会推测端点，不计整区验收。"""
+        return invoke("revisit", locals())
+
+    @server.tool()
     def inspect(
         zone: Literal["NW", "NE", "SW", "SE"],
         why: str,
@@ -404,13 +445,13 @@ def serve(root):
 
     @server.tool()
     def submit(
-        reviews: dict[str, str],
+        reviews: dict[str, list[str]],
         routes: list[list[str]],
         verdict: Literal["待核", "不通过", "通过"],
-        remaining: list[str],
+        openEnds: list[str],
         why: str,
     ):
-        """提交当前正式图。reviews四键NW NE SW SE，routes逐条填trace的order数组，待核须说明remaining。"""
+        """核实后提交。reviews按trace的reviews逐区填正式圆圈段及两端编号，空区填[]。routes逐条填trace的order数组，openEnds填trace未贯通端点数组。why仅作操作记录。"""
         return invoke("submit", locals())
 
     server.run(transport="stdio")
