@@ -264,7 +264,11 @@ class Gateway:
             if repeated and left > reserve + 2:
                 tools = tools - {repeated}
             if left <= 9:
-                tools = tools - {"mcp__pid__draft", "mcp__pid__try_measured"}
+                tools = tools - {
+                    "mcp__pid__draft",
+                    "mcp__pid__try_measured",
+                    "mcp__pid__simulate_change",
+                }
                 if not pending:
                     tools = tools - {"mcp__pid__decide"}
             if left <= reserve + 2:

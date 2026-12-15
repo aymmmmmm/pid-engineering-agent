@@ -126,11 +126,22 @@ def verify_handoff(previous, root):
             raise ValueError(f"续跑来源不符 {name}")
 
 
-def measure_start(root):
+def initial_graph(root):
+    start = load(root / "start.json")
+    if load(root / "dsh.json").get("programReview"):
+        return dict(load(root / "program.json")["initial"], source=start["source"])
+    return start
+
+
+def measure_start(root, original=None):
     from pid_mcp import Workspace
 
     desk = Workspace(root)
     try:
+        if original is not None:
+            from drawing_tools import Desk
+
+            desk.d = Desk(desk.s, original)
         values, _ = desk.action("measure", dict(why="离线复算初始候选"))
         return json.loads(json.dumps(values))
     finally:
@@ -192,15 +203,28 @@ def check_spans(root, ref, g, additions, hits, previous=None):
         inherited = {short(o["id"]) for o in load(root / "start.json")["objects"]}
         resumed = measure_start(root)
 
-    if (
-        hashlib.sha256((first / "start.json").read_bytes()).hexdigest()
-        != ref["initialHash"]
-    ):
+    initial_bytes = (first / "start.json").read_bytes()
+    original = None
+    if load(first / "dsh.json").get("programReview"):
+        original = initial_graph(first)
+        initial_bytes = (
+            json.dumps(original, ensure_ascii=False, indent=2) + "\n"
+        ).encode()
+        program_objects = load(first / "start.json")["objects"]
+        inherited.update(short(o["id"]) for o in program_objects)
+        base_ids = {o["id"] for o in original["objects"]}
+        program_facts = {fact(o) for o in program_objects if o["id"] not in base_ids}
+        expected_facts = set(expected(ref))
+        before = program_facts & expected_facts
+        continuation["programVerified"] = len(before)
+        continuation["agentGained"] = len(hits - before)
+        continuation["agentLost"] = len(before - hits)
+    if hashlib.sha256(initial_bytes).hexdigest() != ref["initialHash"]:
         raise ValueError("起始工程图与冻结版本不同")
     replay = verify(root)
     if load(root / "dsh.json").get("reviewProtocol"):
         check_report(load(root / "submitted.json"), g)
-    if measure_start(first) != ref["initialChoices"]:
+    if measure_start(first, original) != ref["initialChoices"]:
         raise ValueError("初始候选与冻结记录不符")
     history = load(root / "history.json")
     proposals = raw_proposals(history, ref["initialChoices"], resumed)
@@ -229,7 +253,7 @@ def check_spans(root, ref, g, additions, hits, previous=None):
 
 def score(root, reference, previous=None):
     status = load(root / "dsh.json")
-    start = load((previous or root) / "start.json")
+    start = initial_graph(previous or root)
     g = load(root / "final.json")
     (ref,) = [
         r for r in load(reference).values() if r["sha256"] == g["source"]["sha256"]

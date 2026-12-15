@@ -10,6 +10,8 @@
 
 | 工具 | 作用和证据 |
 |---|---|
+| `trace_pipeline`、`inspect_object`、`inspect_junction` | [查询工程对象、管线和交点证据](program-agent.md)，有草稿时显示草稿 |
+| `simulate_change` | 按所选阀门的原笔复算管口，比较前后路线，返回可保留或放弃的草稿 |
 | `overview` | 原图和重绘、已有对象和介质路线 |
 | `survey` | 分区对照，提供未分组原笔、未归属文字和对象边界，默认只显示坐标框对角线至少 12 个 PDF 点的笔。min_length=0 可查看全部原笔，每次最多 160 笔，按 nextOffset 翻页。文字最多显示 160 个，密集区可局部放大。此操作不计入最终验收 |
 | `inspect`、`zoom` | inspect 做整区核验并提供笔号范围。zoom 按全页百分比放大局部，默认返回逐笔坐标，raw=false 时给出分组范围。放大不计入四区覆盖 |

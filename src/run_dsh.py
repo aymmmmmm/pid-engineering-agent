@@ -82,6 +82,9 @@ def run(out, goal, url, budget, timeout):
     prompt = goal + "\n" + skill.split("---", 2)[-1].strip()
     log = dict(
         reviewProtocol=PROTOCOL,
+        engineeringIndex=True,
+        portEvidence=True,
+        programReview=(out / "program.json").exists(),
         sdk=version("deepseek-harness-sdk"),
         runtime=version("deepseek-harness-runtime-bin"),
         mcp=version("mcp"),
@@ -138,11 +141,16 @@ def main():
     p.add_argument("--page", type=int, default=1)
     p.add_argument(
         "--goal",
-        default="自主核查工程对象和管线。独立调查时用未分组的原笔自行发现并修复缺失，之后再核对工具候选，验收整页。",
+        default="自主核查工程对象、分支、错接与漏接，修复有原图依据的错误，保留证据不足的端点。独立调查时用未分组的原笔自行发现并修复缺失，之后再核对工具候选，验收整页。",
     )
     p.add_argument("--budget", type=int, default=24)
     p.add_argument("--timeout", type=int, default=480)
     p.add_argument("--live", action="store_true")
+    p.add_argument(
+        "--with-program",
+        action="store_true",
+        help="先做可复算的几何复核，再由 DSH 独立审查",
+    )
     args = p.parse_args()
     if (
         min(args.page, args.timeout, args.budget) < 1
@@ -153,7 +161,12 @@ def main():
     out = args.out.resolve()
     out.mkdir(exist_ok=False, parents=True)
     s, desk = prepare_page(args.pdf.resolve(strict=True), args.page, out)
-    start_session(out, s, desk.g, args.goal, args.budget, args.timeout)
+    g = desk.g
+    if args.with_program:
+        from program_review import prepare
+
+        g = prepare(s, g, out)
+    start_session(out, s, g, args.goal, args.budget, args.timeout)
 
 
 if __name__ == "__main__":

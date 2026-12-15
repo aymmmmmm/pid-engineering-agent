@@ -9,7 +9,7 @@ from inspect_raw_pdf import export
 from plant import Drawing
 
 
-def convert(pdf, page, directory, profile="auto"):
+def convert(pdf, page, directory, profile="auto", with_program=False):
     raw = export(pdf, page, directory)
     extended = profile == "actuator" or (
         profile == "auto"
@@ -17,6 +17,15 @@ def convert(pdf, page, directory, profile="auto"):
     )
     drawing = Drawing(raw, extended)
     graph = drawing.full
+    if with_program:
+        from drawing_tools import Page
+        from program_review import prepare
+        from engineering import engineering_index
+        from vision import save
+
+        sheet = Page(raw)
+        graph = prepare(sheet, graph, directory)
+        save(directory / "engineering.json", engineering_index(sheet, graph))
     graph["source"] = {
         key: raw[key]
         for key in ("source", "page", "sha256", "width", "height", "units", "origin")
@@ -41,10 +50,13 @@ def main():
     parser.add_argument(
         "--profile", choices=["auto", "standard", "actuator"], default="auto"
     )
+    parser.add_argument(
+        "--with-program", action="store_true", help="复核阀口和附属构件，导出管线索引"
+    )
     args = parser.parse_args()
     if args.page < 1:
         parser.error("页码从 1 开始")
-    graph = convert(args.pdf, args.page, args.out, args.profile)
+    graph = convert(args.pdf, args.page, args.out, args.profile, args.with_program)
     print(json.dumps({k: len(graph[k]) for k in ("objects", "links", "delivery")}))
 
 

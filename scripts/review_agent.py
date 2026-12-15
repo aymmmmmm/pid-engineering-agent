@@ -5,6 +5,10 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "inspect_object": "核对对象与管口",
+    "inspect_junction": "核对管线分支",
+    "trace_pipeline": "查阅管线和端点",
+    "simulate_change": "试改阀口并比较上下游",
     "overview": "全页对照",
     "measure": "测量及列出可核对的修改",
     "inspect": "分区核对",
@@ -103,9 +107,12 @@ def build(folder):
                     result=h["result"],
                 )
             )
-    data = json.dumps(dict(rows=rows, report=report), ensure_ascii=False).replace(
-        "<", "\\u003c"
+    network = (
+        read("engineering.json") if (folder / "engineering.json").exists() else None
     )
+    data = json.dumps(
+        dict(rows=rows, report=report, network=network), ensure_ascii=False
+    ).replace("<", "\\u003c")
     html = Path(__file__).with_name("review_agent.html").read_text()
     (folder / "index.html").write_text(html.replace("/*DATA*/", data))
 

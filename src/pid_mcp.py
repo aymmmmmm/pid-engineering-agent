@@ -10,6 +10,15 @@ from PIL import Image
 from agent import dump, snapshot
 from commit_raw import require
 from drawing_tools import Desk, Page, edit, rebuild_all
+from engineering import (
+    change_evidence,
+    engineering_index,
+    inspect_junction,
+    inspect_object,
+    network,
+    simulate_ports,
+    trace_pipeline,
+)
 from geometry_options import options
 from formal_review import confirm, evidence, free_marks, revisit
 from graph_view import commands, frame, intersects
@@ -20,6 +29,10 @@ from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "inspect_object",
+    "trace_pipeline",
+    "inspect_junction",
+    "simulate_change",
     "revisit",
     "survey",
     "try_measured",
@@ -41,7 +54,8 @@ def image_tokens(request):
 
 
 class Workspace:
-    def __init__(self, root, *, strict=True):
+    def __init__(self, root, *, strict=True, show_delta=True):
+        self.show_delta = show_delta
         self.strict = strict
         self.root = root
         self.s = Page(read(root / "raw-paths.json"))
@@ -98,13 +112,7 @@ class Workspace:
         if stage == d.g:
             return dict(results=results, draft=False), None
         # 只把可重算的工程字段交给 Desk，审查状态单独保存。
-        d.draft = rebuild_all(self.s, stage["objects"])
-        try:
-            picture = self.render(self.s.box)
-        except Exception:
-            d.draft = None
-            raise
-        self.trial_image = digest(picture)
+        picture = self.preview(rebuild_all(self.s, stage["objects"]))
         changed = [k for k, o in by_id(stage).items() if o != by_id(d.g).get(k)]
         return dict(
             results=results,
@@ -114,10 +122,39 @@ class Workspace:
             after=paths(stage),
         ), picture
 
+    def preview(self, candidate):
+        self.d.draft = candidate
+        try:
+            picture = self.render(self.s.box)
+        except Exception:
+            self.d.draft = None
+            raise
+        self.trial_image = digest(picture)
+        return picture
+
     def action(self, name, args):
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name == "trace_pipeline":
+            return trace_pipeline(self.s, d.current, args["target"]), None
+        if name in ("inspect_object", "inspect_junction"):
+            if name == "inspect_object":
+                data, box = inspect_object(self.s, d.current, args["target"])
+            else:
+                data, box = inspect_junction(self.s, d.current, args["at"])
+            return data, self.render(box)
+        if name == "simulate_change":
+            require(not d.draft, "请先处理已有草稿")
+            keys = args["valves"]
+            candidate = simulate_ports(self.s, d.g, keys, args["why"])
+            before = network(self.s, d.g)
+            after = network(self.s, candidate)
+            result = dict(draft=True, changed=keys)
+            if self.show_delta:
+                result["evidence"] = change_evidence(self.s, d.g, candidate, keys)
+            result.update(before=before, after=after)
+            return result, self.preview(candidate)
         if name == "revisit":
             require(not d.draft, "请先处理草稿")
             data = revisit(self.s, d.g, self.zones[args["zone"]])
@@ -341,6 +378,7 @@ class Workspace:
             audit["sheet"] = "待核"
         g = dict(d.g, source=self.start["source"], review=audit["sheet"])
         save(self.root / "final.json", g)
+        save(self.root / "engineering.json", engineering_index(self.s, g))
         save(
             self.root / "report.json",
             dict(
@@ -378,6 +416,26 @@ def serve(root):
             if picture
             else dump(value)
         )
+
+    @server.tool()
+    def trace_pipeline(target: str, why: str):
+        """target 填 * 看全图工艺分支、路线、未接端、阀口冲突、执行器误接风险。填对象ID查经过它的有向路线、管段与原笔。草稿存在时看草稿，不能代替正式 trace。"""
+        return invoke("trace_pipeline", locals())
+
+    @server.tool()
+    def inspect_object(target: str, why: str):
+        """按对象ID查端口原笔、阀体左右端面、执行器接触、相关路线，放大原图和重建图。"""
+        return invoke("inspect_object", locals())
+
+    @server.tool()
+    def inspect_junction(at: list[float], why: str):
+        """按 trace_pipeline 返回的交点 at=[x,y] 复查分支原笔、经过路线及局部图。"""
+        return invoke("inspect_junction", locals())
+
+    @server.tool()
+    def simulate_change(valves: list[str], why: str):
+        """选择存在 portConflicts 的阀ID，按实际阀体端面试改管口。整批校验，展示修改前后路线和草稿，用 decide 保留或放弃。"""
+        return invoke("simulate_change", locals())
 
     @server.tool()
     def overview(why: str):

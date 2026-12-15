@@ -5,11 +5,17 @@
 *{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#153347;font:15px/1.65 system-ui}main{max-width:1550px;margin:auto;padding:2.5vw}
 header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}
 a{color:#075d61}h1{margin:0;font-size:24px}section{background:white;padding:16px;border-radius:10px;margin-top:14px}button,select{padding:7px 12px;color:inherit;font:inherit;background:white;border:1px solid #b9ced6;border-radius:6px;max-width:100%}button:disabled{color:#aaa}strong{color:#874314}pre{white-space:pre-wrap;overflow-wrap:anywhere}#view{overflow:auto}img{width:100%;cursor:zoom-in}img.large{width:2150px;cursor:zoom-out}p{margin:8px 0}summary{cursor:pointer}#paths{color:#006254}
-#confirmed{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}th,td{border-bottom:1px solid #dce5ec;padding:7px 12px;white-space:nowrap}th{background:#f5f8fa}h2{font-size:17px;margin:0}
+#confirmed,#network{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}th,td{border-bottom:1px solid #dce5ec;padding:7px 12px;white-space:nowrap}th{background:#f5f8fa}h2{font-size:17px;margin:0}
 </style>
 <main>
 <header><h1>工程图复查记录</h1><nav><a href="viewer.html">核对原笔</a><a href="final.svg">最终重绘</a><a href="final.json">对象和管线</a></nav></header>
 <section><strong id="verdict"></strong><p id="paths"></p><div id="problems"></div><details><summary>验收记录与程序检查</summary><pre id="report"></pre></details></section>
+<section id="network" hidden>
+<nav><h2>工艺路线与分支</h2><select id="route" aria-label="工艺路线"></select></nav>
+<p id="contacts"></p>
+<table><thead><tr><th>对象</th><th>名称或位号</th><th>管口原笔与坐标</th><th>到下一个对象的管线原笔</th></tr></thead><tbody id="routeRows"></tbody></table>
+<p id="junctions"></p>
+</section>
 <section id="confirmed" hidden>
 <h2 id="spanHeading"></h2>
 <p id="unresolved"></p>
@@ -19,7 +25,7 @@ a{color:#075d61}h1{margin:0;font-size:24px}section{background:white;padding:16px
 <p id="info"></p><div id="view"><img id="pic" alt="左侧为原图，右侧为重绘"></div>
 <p id="reason"></p><details id="details"><summary>指令和工具返回结果</summary><pre id="record"></pre></details></section></main>
 <script>
-const {rows,report}=/*DATA*/;
+const {rows,report,network}=/*DATA*/;
 const el=id=>document.getElementById(id),format=o=>JSON.stringify(o,null,2);
 const state=report.independent;
 el('verdict').textContent='整页'+state.sheet+' · '+(report.stop==='submitted'?'模型已提交验收':'尚未提交验收')+' · '+rows.length+' 次决策'+(report.pendingDraft?' · 未决草稿未计入最终图':'');
@@ -27,6 +33,40 @@ el('paths').textContent='最终输送路线 '+(report.delivery.map(x=>x.join(' �
 el('report').textContent=format(report);
 const c=state.checks;
 el('problems').textContent=[...state.limits,c.openEnds.length?'待核端点 '+c.openEnds.join('、'):'',c.portConflicts.length?'接管冲突 '+c.portConflicts.join('、'):'',c.unexamined.length?'本版尚有 '+c.unexamined.length+' 类检查未完成':''].filter(Boolean).join('。');
+if(network){
+ el('network').hidden=false;
+ el('paths').hidden=true;
+ const route=el('route');
+ const names={valve:'阀门',meter:'流量元件',tank:'储罐',terminal:'接续框',basin:'池体'};
+ const conflicts=new Set(network.portConflicts);
+ el('contacts').textContent=network.actuatorContacts.map(a=>
+   a.valve+' 与 '+a.outlet+' 之间的第 '+a.pen+' 笔接触执行器，与阀体中心相差 '+a.offsetY+' 个 PDF 点，'+(conflicts.has(a.valve)?'管口登记有冲突':'未作为阀体管口')
+ ).join('。');
+ for(const r of network.delivery)route.add(new Option(r.order.join(' → ')));
+ if(!route.length)route.add(new Option('未找到贯通路线'));
+ function trace(){
+   el('routeRows').replaceChildren();
+   const r=network.delivery[route.selectedIndex];
+   el('routeRows').closest('table').hidden=!r;
+   if(!r)return;
+   let offset=0;
+   for(const [i,k] of r.order.entries()){
+     const o=network.objects[k], row=el('routeRows').insertRow();
+     const ports=o.ports.map(p=>Number(p.source.split('-').at(-1))+' ('+p.point.join(', ')+')');
+     const count=r.points[i]?.length-1 || 0;
+     const pens=r.pens.slice(offset,offset+count);
+     offset+=count;
+     for(const value of [k,o.tag||o.name||names[o.kind]||o.kind,ports.join('、'),pens.join('、')||'终点']){
+       row.insertCell().textContent=value;
+     }
+   }
+ }
+ route.onchange=trace;
+ trace();
+ el('junctions').textContent='全图已追踪管线上的分支点 '+network.junctions.length+' 处　'+network.junctions.map(j=>
+   '('+j.at.join(', ')+') · '+j.arms.length+' 个方向'
+ ).join('　');
+}
 const formal=report.model?.formal;
 if(formal){
  const spans=formal.spans;

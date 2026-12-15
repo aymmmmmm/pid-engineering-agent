@@ -16,6 +16,25 @@ from pid_mcp import Workspace, image_tokens
 from vision import digest, read, save
 
 
+def verify_program(root, session):
+    from drawing_tools import rebuild_all
+    from plant import Drawing
+    from program_review import review
+
+    raw = session.s.raw
+    drawing = Drawing(
+        raw, extended=any(w["text"] == "M" for w in session.s.words.values())
+    )
+    base = rebuild_all(session.s, drawing.full["objects"])
+    final, attempts = review(session.s, base)
+    source = {k: raw[k] for k in ("sha256", "page", "width", "height")}
+    require(
+        read(root / "program.json") == dict(initial=base, attempts=attempts),
+        "程序复核记录与原图重算不符",
+    )
+    require(session.start == dict(final, source=source), "Agent 起点与程序复核结果不符")
+
+
 def verify(root):
     status = read(root / "dsh.json")
     history = read(root / "history.json")
@@ -36,7 +55,13 @@ def verify(root):
         for name in ("raw-paths.json", "source.png", "start.json"):
             shutil.copyfile(root / name, work / name)
         require(status.get("reviewProtocol") in (None, PROTOCOL), "不支持的验收协议")
-        session = Workspace(work, strict=status.get("reviewProtocol") == PROTOCOL)
+        session = Workspace(
+            work,
+            strict=status.get("reviewProtocol") == PROTOCOL,
+            show_delta=status.get("portEvidence", False),
+        )
+        if status.get("programReview"):
+            verify_program(root, session)
         for step, row in enumerate(calls):
             response = read(root / f"reply-{step:02}.json")
             require(
@@ -93,6 +118,12 @@ def verify(root):
             idx == len(history) and session.d.finished and not session.missing(),
             "缺少提交或复核范围不全",
         )
+        if (root / "engineering.json").exists() or status.get("engineeringIndex"):
+            require(
+                (work / "engineering.json").read_bytes()
+                == (root / "engineering.json").read_bytes(),
+                "工程对象和管线索引与回放不符",
+            )
         for name in (
             "final.json",
             "submitted.json",
