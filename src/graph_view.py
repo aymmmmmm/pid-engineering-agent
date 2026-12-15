@@ -51,6 +51,14 @@ def commands(s, g, box, draft=None):
             w = s.words.get(number(pid))
             if w and intersects(w["bbox"], box):
                 x, y = center(w["bbox"])
+                if o["kind"] == "glyphSpan":
+                    # 普通字体的字宽会变，按原图字形沿线方向的尺寸绘制圆圈。
+                    axis = 1 if abs(o["tips"][0][0] - o["tips"][1][0]) < 0.5 else 0
+                    radius = (w["bbox"][axis + 2] - w["bbox"][axis]) / 2
+                    html.append(
+                        f'<circle cx="{x}" cy="{y}" r="{radius}" fill="none" stroke="#074b83" stroke-width="0.8"/>'
+                    )
+                    continue
                 size = (w["bbox"][3] - w["bbox"][1]) * 0.85
                 html.append(
                     f'<text x="{x}" y="{y + size * 0.32}" font-size="{size}" text-anchor="middle">{escape(w["text"])}</text>'

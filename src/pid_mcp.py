@@ -12,13 +12,14 @@ from commit_raw import require
 from drawing_tools import Desk, Page, edit, rebuild_all
 from geometry_options import options
 from graph_view import commands, frame, intersects
-from pen_review import assemble, expand, measurements, occupied
+from pen_review import assemble, expand, measurements, occupied, survey
 from plant import inventory, paths
 from raw_page import by_id
 from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "survey",
     "try_measured",
     "zoom",
     "record",
@@ -69,7 +70,14 @@ class Workspace:
         results = []
         for op in ops:
             try:
-                if op["kind"] in ("panel", "divider", "dash", "internal", "meterLead"):
+                if op["kind"] in (
+                    "panel",
+                    "divider",
+                    "dash",
+                    "internal",
+                    "meterLead",
+                    "glyphSpan",
+                ):
                     stage = assemble(self.s, stage, op, self.seen)
                 else:
                     candidate = edit(self.s, stage, [op], why)
@@ -105,6 +113,17 @@ class Workspace:
             return dict(
                 objects=inventory(d.current, self.s.box), routes=paths(d.current)
             ), self.render(self.s.box)
+        if name == "survey" or (name == "zoom" and args.get("raw")):
+            if name == "survey":
+                box = self.zones[args["zone"]]
+            else:
+                d.decide(dict(tool="zoom", **args))
+                box = d.box
+            data = survey(
+                self.s, d.current, box, args.get("offset", 0), args.get("min_length", 0)
+            )
+            self.seen.update(data["pens"])
+            return data, self.render(box)
         if name in ("inspect", "zoom"):
             require(args.get("offset", 0) >= 0, "起始位置无效")
             if name == "inspect":
@@ -330,6 +349,16 @@ def serve(root):
         return invoke("overview", locals())
 
     @server.tool()
+    def survey(
+        zone: Literal["NW", "NE", "SW", "SE"],
+        why: str,
+        offset: int = 0,
+        min_length: float = 12,
+    ):
+        """在指定分区独立找差异，看原图与重建，返回objects对象类型和坐标框、未分组pens逐笔坐标。默认只列坐标框对角线至少12点的笔，min_length=0看全部笔和线宽、text未归属文字和中心。坐标框为全页PDF点左上右下。每次160笔，正式分区复核用inspect。"""
+        return invoke("survey", locals())
+
+    @server.tool()
     def inspect(
         zone: Literal["NW", "NE", "SW", "SE"],
         why: str,
@@ -339,8 +368,8 @@ def serve(root):
         return invoke("inspect", locals())
 
     @server.tool()
-    def zoom(rect: list[float], why: str, offset: int = 0):
-        """局部放大并查询原笔。rect为全页百分比[左,上,右,下]。局部不能代替整区核对。"""
+    def zoom(rect: list[float], why: str, offset: int = 0, raw: bool = True):
+        """局部放大并查询逐笔坐标和文字。raw=false 时改用分组范围。rect为全页百分比[左,上,右,下]。局部不能代替整区核对。"""
         return invoke("zoom", locals())
 
     @server.tool()
@@ -360,7 +389,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """自主补充测量以外的试改并看重建图。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """自主补充测量以外的试改并看重建图。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

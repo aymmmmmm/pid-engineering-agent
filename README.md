@@ -48,7 +48,7 @@ sudo apt-get install poppler-utils python3-venv python3-cairo python3-gi gir1.2-
 /usr/bin/python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dsh.txt
-python src/run_dsh.py drawing.pdf --page 1 --out output/review --budget 24 --live
+python src/run_dsh.py drawing.pdf --page 1 --out output/review --budget 28 --live
 python scripts/review_agent.py output/review
 python scripts/verify_dsh.py output/review
 ```
@@ -63,7 +63,7 @@ python src/discovery.py output/review --out output/continued --live
 python -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
-[DSH 工具与教师核对方法](docs/autonomous.md) · [DSH 两页实测](docs/dsh-results.md) · [历史自主复查](docs/agent-results.md) · [历史开放复查](docs/discovery.md)
+[DSH 工具与教师核对方法](docs/autonomous.md) · [候选外自主修复实测](docs/independent-review.md) · [DSH 两页实测](docs/dsh-results.md) · [历史自主复查](docs/agent-results.md) · [历史开放复查](docs/discovery.md)
 
 ## 结果和局限
 

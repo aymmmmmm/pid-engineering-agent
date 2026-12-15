@@ -7,6 +7,7 @@ from math import dist
 from commit_raw import require, triangle
 from drawing_tools import rebuild_all
 from graph_view import intersects, strokes
+from plant import short
 from raw_page import by_id
 from runtime import center, union
 from sheet import hits, key, number, points
@@ -286,7 +287,9 @@ def assemble(s, g, op, seen):
     ends = op["ends"]
     require(
         isinstance(ends, list)
-        and len(ends) == len(set(ends)) == (2 if kind in ("dash", "meterLead") else 1),
+        and len(ends)
+        == len(set(ends))
+        == (2 if kind in ("dash", "meterLead", "glyphSpan") else 1),
         "归属或端点数量错误",
     )
     owners = [items[k] for k in ends]
@@ -303,7 +306,9 @@ def assemble(s, g, op, seen):
         source="Agent",
         process=False,
     )
-    if kind == "dash":
+    if kind == "glyphSpan":
+        o.update(verify_span(s, g, owners, pens))
+    elif kind == "dash":
         a, b = owners
         require("instrument" in (a["kind"], b["kind"]), "缺仪表")
         tips = endpoints(pens)
@@ -342,3 +347,125 @@ def assemble(s, g, op, seen):
     for k in ("links", "routes", "delivery"):
         require(updated[k] == g[k], "工艺追踪变化，拒绝")
     return dict(g, **updated, review="待核")
+
+
+def free_text(s, g):
+    used = {
+        k for o in g["objects"] for k in o.get("words", []) + o.get("captionIds", [])
+    }
+    return [w for w in s.words.values() if w["id"] not in used]
+
+
+def survey(s, g, box, offset, min_length=0):
+    """返回逐笔、逐字坐标，不做配对、分组或类型推测。"""
+    require(offset >= 0, "起始位置无效")
+    require(0 <= min_length <= max(s.box), "长度超出图幅")
+    used = occupied(g)
+    free = [
+        (i, p)
+        for i, p in s.paths.items()
+        if i not in used and intersects(p["bbox"], box)
+    ]
+    total = len(free)
+    if min_length:
+        free = [
+            (i, p) for i, p in free if dist(p["bbox"][:2], p["bbox"][2:]) >= min_length
+        ]
+    require(
+        offset == 0 or offset < len(free),
+        "已经读完这个范围，勿继续翻页。请按坐标核查已有原笔",
+    )
+    free.sort(key=lambda item: -dist(item[1]["bbox"][:2], item[1]["bbox"][2:]))
+
+    def bounds(p):
+        return [round(v, 2) for v in p["bbox"]]
+
+    def coordinates(p):
+        a = axis(p)
+        if min_length and a is not None:
+            x, y, r, t = bounds(p)
+            if a == 1:
+                return f"竖 x={round((x + r) / 2, 2)} y={y}到{t}"
+            return f"横 y={round((y + t) / 2, 2)} x={x}到{r}"
+        return [*bounds(p), p["strokeWidth"]]
+
+    return dict(
+        **(dict(minLength=min_length, unfiltered=total) if min_length else {}),
+        box=box,
+        objects={
+            short(o["id"]): [o["kind"], *bounds(o)]
+            for o in g["objects"]
+            if intersects(o["bbox"], box)
+        },
+        total=len(free),
+        nextOffset=offset + 160 if offset + 160 < len(free) else None,
+        pens={i: coordinates(p) for i, p in sorted(free[offset : offset + 160])},
+        text=[
+            [w["text"], *map(lambda v: round(v, 2), center(w["bbox"]))]
+            for w in free_text(s, g)
+            if intersects(w["bbox"], box)
+        ][:160],
+    )
+
+
+def verify_span(s, g, owners, pens):
+    """检查字形占据的实际间隙和外端接触，不推断交叉处拓扑。"""
+    require(
+        len(pens) >= 3 and all(o["kind"] == "instrument" for o in owners),
+        "至少三笔，端点须为两只仪表",
+    )
+    centers = [center(o["bbox"]) for o in owners]
+    a = max((0, 1), key=lambda i: abs(centers[0][i] - centers[1][i]))
+    lo, hi = sorted((o["bbox"] for o in owners), key=lambda b: b[a])
+    require(lo[a + 2] < hi[a], "两端仪表在主轴方向重叠")
+    outside = [
+        number(p["id"])
+        for p in pens
+        if p["bbox"][a] < lo[a + 2] - 0.48 or p["bbox"][a + 2] > hi[a] + 0.48
+    ]
+    require(
+        not outside,
+        f"笔{outside}超出两仪表相对边界，勿混入仪表内部或另一侧的笔。请自行核对剩余笔",
+    )
+    require(
+        all(axis(p) == a and 0 < p["strokeWidth"] < 1 for p in pens),
+        "需要同向细直线",
+    )
+    lines = sorted(
+        [sorted(points(p), key=lambda z: z[a]) for p in pens],
+        key=lambda pair: pair[0][a],
+    )
+    transverse = [p[1 - a] for line in lines for p in line]
+    require(
+        max(transverse) - min(transverse) < 0.48,
+        "线段不共轴，只能选取同一横坐标或纵坐标的直线",
+    )
+    tips = [lines[0][0], lines[-1][1]]
+    for pair in (tips, tips[::-1]):
+        touched = [contact(s, o, z) for o, z in zip(owners, pair)]
+        if all(touched):
+            break
+    else:
+        raise ValueError("两端未触及所报仪表或附属标记")
+    words = free_text(s, g)
+    found = []
+    for (_, left), (right, _) in zip(lines, lines[1:]):
+        gap = right[a] - left[a]
+        mid = center([*left, *right])
+        matches = [
+            w
+            for w in words
+            if w["text"] in ("o", "O", "○", "◯")
+            and dist(center(w["bbox"]), mid) < 0.5
+            and abs(w["bbox"][2 + a] - w["bbox"][a] - gap) < 0.5
+        ]
+        require(len(matches) == 1, "每处间隙须有唯一、尺寸相符的未归属圆圈字形")
+        found.append(matches[0]["id"])
+    require(len(set(found)) == len(found), "同一字形不能填入两个间隙")
+    return dict(
+        words=found,
+        anchors=[o["id"] for o in owners],
+        touch=touched,
+        tips=[list(z) for z in pair],
+        topology="unverified",
+    )

@@ -27,7 +27,7 @@ def verify(root):
         "DSH 未正常完成",
     )
     require(len(calls) == status["requests"] <= status["budget"], "请求记录不完整")
-    seen = set()
+    last_image = None
     sent = set()
     idx = 0
     with TemporaryDirectory() as tmp:
@@ -43,9 +43,10 @@ def verify(root):
                 and response["usage"] == row["usage"],
                 "响应身份、用量或顺序不符",
             )
+            require(row["image"] == last_image, "没有发送最近一次工具视图")
             if row["image"]:
                 require(
-                    row["image"] in seen and image_tokens(row) > 0,
+                    image_tokens(row) > 0,
                     "图片无法对应 MCP 视图或未被模型计入",
                 )
                 sent.add(row["image"])
@@ -63,7 +64,12 @@ def verify(root):
                     and arguments
                     == {k: v for k, v in record["args"].items() if k in arguments}
                     and all(
-                        k in arguments or (k == "offset" and v == 0)
+                        k in arguments
+                        or (k == "offset" and v == 0)
+                        or (record["tool"] == "zoom" and k == "raw" and v is True)
+                        or (
+                            record["tool"] == "survey" and k == "min_length" and v == 12
+                        )
                         for k, v in record["args"].items()
                     ),
                     "模型参数与工具执行不符",
@@ -78,7 +84,7 @@ def verify(root):
                         digest((root / record["file"]).read_bytes()) == record["image"],
                         "保存图片不符",
                     )
-                    seen.add(record["image"])
+                    last_image = record["image"]
                 idx += 1
         session.image.close()
         require(

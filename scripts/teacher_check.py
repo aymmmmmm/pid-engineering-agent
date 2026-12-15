@@ -26,6 +26,15 @@ def ids(spec):
 def fact(o):
     kind = o["kind"]
     pens = tuple(sorted(int(k.split("-")[-1]) for k in o["paths"]))
+    if kind == "glyphSpan":
+        evidence = tuple(
+            sorted(
+                (short(a), int(t.split("-")[-1]))
+                for a, t in zip(o["anchors"], o["touch"])
+            )
+        )
+        words = tuple(sorted(int(w.split("-")[-1]) for w in o["words"]))
+        return kind, evidence, pens, words, o["topology"], o["process"]
     if kind == "directionMark":
         return kind, short(o["peer"]), pens, o["tip"], o["fill"]
     if "nodes" in o:
@@ -36,6 +45,15 @@ def fact(o):
 
 
 def expected(ref):
+    for a, b, pens, words, left, right in ref.get("spans", []):
+        yield (
+            "glyphSpan",
+            tuple(sorted([(a, left), (b, right)])),
+            ids(pens),
+            ids(words),
+            "unverified",
+            False,
+        )
     for owner, spec, tip, fill in ref.get("marks", []):
         yield "directionMark", owner, ids(spec), tip, fill
     for owner, pen in ref.get("divider", {}).items():
@@ -46,13 +64,134 @@ def expected(ref):
         yield kind, tuple(sorted([a, b])), ids(spec)
 
 
-def score(root, reference):
+def raw_proposals(history, initial, resumed=None):
+    """回放已校验的动作，只保留最后还在正式图中的自主试改。"""
+    blocked = set()
+
+    def exclude(values):
+        for form in values["forms"]:
+            blocked.update(form[4])
+        for op in values["choices"].values():
+            blocked.update(ids(op["pens"]) if "pens" in op else op["body"])
+
+    exclude(initial)
+    if resumed is not None:
+        exclude(resumed)
+    raw = set()
+    grouped = set()
+    prior_measure = False
+    revisions = [{}]
+    pending = {}
+    for step, row in enumerate(history):
+        name, args, result = row["tool"], row["args"], row["result"]
+        if isinstance(result, dict) and "rejected" in result:
+            continue
+        if name == "survey" or (name == "zoom" and args.get("raw")):
+            raw.update(map(int, result["pens"]))
+        elif name in ("inspect", "zoom"):
+            for spec in result["pens"]:
+                grouped.update(ids(spec))
+        elif name == "measure":
+            prior_measure = True
+            exclude(result)
+        elif name in ("draft", "try_measured") and result["draft"]:
+            pending = {}
+            if name == "draft":
+                for op, outcome in zip(args["ops"], result["results"]):
+                    if outcome != "试装" or op["kind"] != "glyphSpan":
+                        continue
+                    pens = ids(op["pens"])
+                    ends = tuple(sorted(op["ends"]))
+                    isolated = (
+                        not prior_measure
+                        and set(pens) <= raw
+                        and grouped.isdisjoint(pens)
+                    )
+                    pending[(ends, pens)] = dict(
+                        step=step, beforeMeasure=not prior_measure, ungrouped=isolated
+                    )
+        elif name == "decide":
+            if args["choice"] == "commit":
+                revisions.append({**revisions[-1], **pending})
+            elif args["choice"] == "undo":
+                revisions.pop()
+            pending = {}
+    return {key: v for key, v in revisions[-1].items() if blocked.isdisjoint(key[1])}
+
+
+def verify_handoff(previous, root):
+    for name in ("raw-paths.json", "source.png", "start.json"):
+        prior = "final.json" if name == "start.json" else name
+        if (previous / prior).read_bytes() != (root / name).read_bytes():
+            raise ValueError(f"续跑来源不符 {name}")
+
+
+def measure_start(root):
+    from pid_mcp import Workspace
+
+    desk = Workspace(root)
+    try:
+        values, _ = desk.action("measure", dict(why="离线复算初始候选"))
+        return json.loads(json.dumps(values))
+    finally:
+        desk.image.close()
+
+
+def check_spans(root, ref, g, additions, hits, previous=None):
+    from verify_dsh import verify
+
+    first = previous or root
+    inherited = set()
+    continuation = {}
+    resumed = None
+    if previous:
+        verify_handoff(previous, root)
+        continuation["previousReplay"] = verify(previous)
+        inherited = {short(o["id"]) for o in load(root / "start.json")["objects"]}
+        resumed = measure_start(root)
+
+    if (
+        hashlib.sha256((first / "start.json").read_bytes()).hexdigest()
+        != ref["initialHash"]
+    ):
+        raise ValueError("起始工程图与冻结版本不同")
+    replay = verify(root)
+    if measure_start(first) != ref["initialChoices"]:
+        raise ValueError("初始候选与冻结记录不符")
+    history = load(root / "history.json")
+    proposals = raw_proposals(history, ref["initialChoices"], resumed)
+    edges = g["links"] + g["instrumentLinks"] + g["auxiliaryLinks"]
+    outside = {}
+    for k, f in additions.items():
+        if f[0] != "glyphSpan" or f not in hits:
+            continue
+        pair = tuple(a for a, _ in f[1])
+        if any(
+            {short(e["src"]), short(e["dst"])} == set(pair)
+            or k in [short(e["src"]), short(e["dst"])]
+            or not set(f[2]).isdisjoint(int(v.split("-")[-1]) for v in e["paths"])
+            for e in edges
+        ):
+            raise ValueError("几何段被用作直接连接")
+        if k not in inherited and (pair, f[2]) in proposals:
+            outside[k] = proposals[pair, f[2]]
+    return dict(
+        **continuation,
+        replay=replay,
+        outsideChoices=outside,
+        rawOnly=sum(v["ungrouped"] for v in outside.values()),
+    )
+
+
+def score(root, reference, previous=None):
     status = load(root / "dsh.json")
-    start = load(root / "start.json")
+    start = load((previous or root) / "start.json")
     g = load(root / "final.json")
     (ref,) = [
         r for r in load(reference).values() if r["sha256"] == g["source"]["sha256"]
     ]
+    if previous and not ref.get("spans"):
+        raise ValueError("续跑核验需要冻结起始图、候选和几何段")
     if g["source"] != start["source"]:
         raise ValueError("起点与交付图来源不同")
     base = {short(o["id"]): o for o in start["objects"]}
@@ -83,6 +222,11 @@ def score(root, reference):
     extra = {k: v for k, v in additions.items() if v not in truth}
     wrong = [k for k, v in extra.items() if any(set(v[2]) & set(e[2]) for e in truth)]
     return dict(
+        **(
+            check_spans(root, ref, g, additions, hits, previous)
+            if ref.get("spans")
+            else {}
+        ),
         referenceSha256=hashlib.sha256(reference.read_bytes()).hexdigest(),
         submitted=status["submitted"],
         finish=status.get("finish"),
@@ -109,8 +253,13 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("reference", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--previous",
+        type=Path,
+        help="从该会话的正式图续跑，累计核对工程结果，候选外新增只计算本次",
+    )
     args = p.parse_args()
-    result = score(args.root, args.reference)
+    result = score(args.root, args.reference, args.previous)
     with args.out.open("x") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     print({k: v for k, v in result.items() if k not in ("matches", "missed")})

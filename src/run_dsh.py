@@ -136,7 +136,7 @@ def main():
     p.add_argument("--page", type=int, default=1)
     p.add_argument(
         "--goal",
-        default="自主核查单页工程对象、管线追踪和原图差异，按证据修复并提交全页验收。",
+        default="自主核查工程对象和管线。独立调查时用未分组的原笔自行发现并修复缺失，之后再核对工具候选，验收整页。",
     )
     p.add_argument("--budget", type=int, default=24)
     p.add_argument("--timeout", type=int, default=480)

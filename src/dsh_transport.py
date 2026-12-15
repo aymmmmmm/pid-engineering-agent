@@ -116,7 +116,7 @@ def convert(body, tools, remaining):
         messages.append(
             dict(
                 role="user",
-                content=f"还可请求模型{remaining}次，预留路线复核和提交。请调用一个工具。",
+                content=f"还可请求模型{remaining}次，预留路线复核和提交。直接调用一个工具，依据简写在why中，不另写分析。",
             )
         )
     return payload, image_hash
@@ -124,8 +124,10 @@ def convert(body, tools, remaining):
 
 def events(reply, model):
     choice = reply["choices"][0]
-    if reply["model"] != model or choice["finish_reason"] == "length":
-        raise ValueError("模型不符或输出截断")
+    if reply["model"] != model:
+        raise ValueError("模型不符")
+    if choice["finish_reason"] == "length":
+        raise ValueError("模型输出达到长度上限，本轮未执行工具")
     msg = choice["message"]
     usage = reply.get("usage") or {}
     start = dict(
@@ -183,6 +185,33 @@ def events(reply, model):
     yield "message_stop", {}
 
 
+def repeated_call(history):
+    """同一版连续读同一窗口或试改全部失败两次，暂停该工具一轮。"""
+    if len(history) < 2:
+        return None
+    prev, last = history[-2:]
+    name = last["tool"]
+    if (
+        name == "draft"
+        and prev["tool"] == name
+        and prev["version"] == last["version"]
+        and not any(r["result"].get("draft") for r in (prev, last))
+    ):
+        return "mcp__pid__draft"
+    if (
+        name not in {"zoom", "survey", "inspect"}
+        or prev["tool"] != name
+        or prev["version"] != last["version"]
+    ):
+        return None
+
+    def viewport(row):
+        return {k: v for k, v in row["args"].items() if k not in ("why", "raw")}
+
+    if viewport(prev) == viewport(last):
+        return "mcp__pid__" + name
+
+
 class Gateway:
     def __init__(self, root, url, names, budget, seconds):
         parsed = urlsplit(url)
@@ -216,6 +245,9 @@ class Gateway:
             pending = check["pendingDraft"]
             trace = check["traceRequired"]
             reserve = len(zones) + int(trace) + int(pending) + 2
+            repeated = repeated_call(read(self.root / "history.json"))
+            if repeated and left > reserve + 2:
+                tools = tools - {repeated}
             if left <= 9:
                 tools = tools - {"mcp__pid__draft", "mcp__pid__try_measured"}
                 if not pending:
@@ -231,8 +263,12 @@ class Gateway:
         payload, image = convert(body, tools, left)
         if tools and state.exists():
             payload["messages"][-1]["content"] += (
-                f" 正式图尚需核对整区{zones}，草稿待处理={pending}，需重新追踪={trace}。"
+                f" 提交前需复核整区{zones}，草稿待处理={pending}，需重新追踪={trace}。"
             )
+            if repeated and repeated not in tools:
+                payload["messages"][-1]["content"] += (
+                    " 连续两次没有新的结果，本轮请改用其他工具。"
+                )
         raw = json.dumps(payload, ensure_ascii=False).encode()
         entry = dict(
             step=len(self.log), image=image, request=hashlib.sha256(raw).hexdigest()
