@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__ · PDF 原始线划</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;font:14px/1.5 system-ui,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;color:#182b30;background:#eff3f3;--border:#c9d4d5;--muted:#52676b;--accent:#00696c}
+body{margin:0}
+main{margin:auto;max-width:2400px;padding:14px clamp(10px,1.8vw,30px)}
+header,.toolbar,.tabs,.listhead,.selection-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:12px}
+h1{font-size:clamp(20px,2.3vw,28px);line-height:1.24;letter-spacing:-.025em;margin:0 0 4px} h2{font-size:16px;margin:0}
+p{margin:0}.muted,small{color:var(--muted)}.toolbar{gap:5px}
+input,select,button{color:inherit;font:inherit;background:white;border:1px solid #aabcbc;border-radius:5px}
+button,select{cursor:pointer}button{padding:5px 10px;min-height:34px}
+button:disabled{opacity:.45;cursor:default}button:not(:disabled):hover{background:#e8f4f2}
+:focus-visible{outline:3px solid #128c91;outline-offset:2px}
+[hidden]{display:none!important}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,345px);gap:12px;align-items:start}
+#sheet,.panel{border:1px solid var(--border);background:#fff;border-radius:7px;overflow:hidden}
+#sheet,.panel{height:clamp(510px,calc(100vh - 100px),1600px)}
+#sheet{touch-action:none}#sheet>svg{display:block;width:100%;height:100%;user-select:none;cursor:grab}#sheet>svg.dragging{cursor:grabbing}
+#sheet .raw-filtered{display:none!important}
+#sheet>svg[data-isolated] [id^="geo-"]:not([data-kept]){display:none!important}
+#sheet>svg[data-audit] [id^="geo-"]:not([data-missing]){opacity:.24!important}
+#sheet>svg[data-audit][data-hide-context] [id^="geo-"]:not([data-missing]){display:none!important}
+#sheet>svg[data-audit] [id^="geo-"][data-missing="stroke"]{stroke:#b23c16!important;stroke-opacity:1!important;stroke-width:1.3px!important;vector-effect:non-scaling-stroke}
+#sheet>svg[data-audit] [id^="geo-"][data-missing="filled"]{fill:#b23c16!important;fill-opacity:1!important}
+#selection-art{pointer-events:none}
+#selection-art [data-ink]{stroke:#007e87!important;stroke-opacity:1!important;stroke-width:2.4px!important;vector-effect:non-scaling-stroke!important}
+#selection-art [data-ink=filled]{fill:#007e87!important;fill-opacity:.65!important}
+#selection-art .text-location{fill:none;stroke:#007e87;stroke-width:2px;vector-effect:non-scaling-stroke}
+#endpoint-art circle{vector-effect:non-scaling-stroke;stroke-width:1.7px}#endpoint-art .start{fill:white;stroke:#197b5e}#endpoint-art .end{fill:#ad3f17;stroke:white}
+.panel{display:flex;flex-direction:column}
+.filters,.inspect{padding:12px}
+.tabs{gap:4px;margin-bottom:10px}.tabs button{border-color:transparent}.tabs button[aria-pressed=true]{background:#e4f3f1;color:#005353;border-color:#99c2bd;font-weight:650}
+#query{width:100%;height:35px;padding:4px 9px}
+.selects{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}.selects label{min-width:0;color:var(--muted);font-size:12px}.selects select{display:block;width:100%;height:32px;padding:2px 4px;font-size:14px}
+.listhead{padding:6px 12px;background:#f5f8f8;border-block:1px solid var(--border);justify-content:space-between;font-size:12px;color:var(--muted)}
+#list{flex:1;min-height:95px;overflow:auto}
+#list button{display:block;width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid #e5ebec;min-height:38px;padding:5px 12px}
+#list button[aria-pressed=true]{background:#dcf0ed;box-shadow:inset 3px 0 var(--accent)}
+#list .item-id{font:600 13px/1.5 ui-monospace,monospace}#list small{margin-left:9px;overflow-wrap:anywhere}
+#list .more{text-align:center;color:var(--accent)}
+.inspect{border-top:1px solid var(--border);max-height:46%;overflow:auto}
+.selection-head{justify-content:space-between;margin-bottom:7px}.selection-head h2{overflow-wrap:anywhere}
+#detail dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 8px;margin:6px 0}
+dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+details{margin-top:7px;border-top:1px solid #e3e9e9;padding-top:6px}summary{cursor:pointer}
+pre{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.endpoint-toggle{font-size:13px;color:var(--muted);display:inline-flex;gap:5px;align-items:center;margin-top:3px}
+input[type=checkbox]{accent-color:var(--accent)}
+@media(max-width:780px){
+ main{padding:8px}.layout{grid-template-columns:1fr;gap:8px}header{margin-bottom:8px}
+ #sheet{height:54vh;min-height:270px}.panel{height:auto;min-height:360px}.inspect{max-height:330px}#list{max-height:190px}.filters{padding:9px 12px}
+}
+</style>
+</head>
+<body><main>
+<header>
+ <div><h1 id="heading">PDF 原始线划</h1><p class="muted"><span>__TITLE__</span><span id="summary"></span></p></div>
+ <div class="toolbar" aria-label="视图控制">
+  <label id="context-control" class="endpoint-toggle" hidden><input id="context" type="checkbox" checked>显示原图参照</label>
+  <button id="out" type="button" aria-label="缩小">−</button>
+  <button id="in" type="button" aria-label="放大">＋</button>
+  <button id="full" type="button">整页</button>
+  <button id="focus" type="button" disabled>放大所选</button>
+ </div>
+</header>
+<div class="layout">
+ <div id="sheet" aria-label="原始 PDF 矢量图">__SVG__</div>
+ <aside class="panel" aria-label="原图索引">
+  <div class="filters">
+   <div class="tabs"><button type="button" id="paths-tab" aria-pressed="true">线划</button><button type="button" id="texts-tab" aria-pressed="false">文字标注</button></div>
+   <input id="query" type="search" aria-label="搜索线划编号" placeholder="搜索线划编号，如 geo-1045" autocomplete="off" spellcheck="false">
+   <div id="path-filters" class="selects">
+    <label>CAD 图层<select id="layer"><option value="">全部图层</option></select></label>
+    <label>命令形状<select id="shape"><option value="">全部形状</option></select></label>
+    <label id="audit-filter" hidden>缺失环节<select id="stage"><option value="">全部环节</option></select></label>
+   </div>
+  </div>
+  <p class="listhead"><span id="count" aria-live="polite"></span></p><div id="list" aria-label="搜索结果"></div>
+  <section class="inspect">
+   <div class="selection-head"><h2 id="selected-title">尚未选择线划</h2><button id="clear" type="button" hidden>清除选择</button></div>
+   <div id="detail"></div>
+   <label id="isolate-control" class="endpoint-toggle" hidden><input id="isolate" type="checkbox">仅看所选线划</label>
+   <label id="endpoint-control" class="endpoint-toggle" hidden><input id="endpoints" type="checkbox">标出子路径端点（绿圈起点，橙点终点）</label>
+  </section>
+ </aside>
+</div>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const data=JSON.parse(el('data').textContent);
+const svg=el('sheet').querySelector('svg');
+const ns='http://www.w3.org/2000/svg';
+const byId=new Map(data.paths.map(row=>[row.id,row]));
+const textRows=data.texts||[];
+const nodes=new Map(data.paths.map(row=>[row.id,document.getElementById(row.id)]));
+const audit=data.audit;
+const geometryCache=new Map();
+const hitContext=document.createElement('canvas').getContext('2d');
+const selectionArt=document.createElementNS(ns,'g');
+selectionArt.id='selection-art';
+const endpointArt=document.createElementNS(ns,'g');
+endpointArt.id='endpoint-art';
+svg.append(selectionArt);
+let view=[0,0,data.width,data.height], mode='paths', selected=null, filteredPaths=data.paths, results=[], limit=80;
+const layerName=row=>row.layer||'未确定图层';
+const num=value=>Number.isFinite(value)?String(Number(value.toFixed(4))):String(value);
+const coord=point=>point.map(num).join('，');
+const literal=value=>typeof value==='string'?value:JSON.stringify(value);
+const newSvg=(tag,attributes)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attributes))n.setAttribute(k,v);return n};
+el('summary').textContent=[data.page?'第 '+data.page+' 页':'',data.paths.length+' 条线划',textRows.length+' 条文字标注'].filter(Boolean).map(s=>' · '+s).join('');
+if(audit){
+ document.title=data.source+' · 缺失路径核对';el('heading').textContent='缺失路径核对';
+ el('summary').textContent=' · '+audit.visiblePaths+' / '+audit.sourcePaths+' 条已绘制 · '+data.paths.length+' 条缺失';
+ el('context-control').hidden=false;el('audit-filter').hidden=false;el('texts-tab').hidden=true;
+ el('paths-tab').textContent='缺失路径';el('query').placeholder='搜索编号、对象或位号';
+ el('query').setAttribute('aria-label',el('query').placeholder);
+ svg.setAttribute('data-audit','');
+ for(const row of data.paths)nodes.get(row.id)?.setAttribute('data-missing',row.fill==='none'?'stroke':'filled');
+ for(const {name,count} of audit.stages)el('stage').add(new Option(name+' · '+count,name));
+ el('context').onchange=()=>svg.toggleAttribute('data-hide-context',!el('context').checked);
+}
+for(const [id,values] of [['layer',data.paths.map(layerName)],['shape',data.paths.map(r=>r.shape)]]){
+ for(const value of [...new Set(values)].sort((a,b)=>a.localeCompare(b,'zh-CN')))el(id).add(new Option(value,value));
+}
+function setView(box){
+ view=box;
+ svg.setAttribute('viewBox',box.join(' '));
+ sizeEndpoints();
+}
+function sizeEndpoints(){
+ if(!endpointArt.childElementCount)return;
+ const scale=svg.getScreenCTM()?.a;
+ if(scale)for(const dot of endpointArt.children)dot.setAttribute('r',(dot.classList.contains('start')?4.3:2.6)/scale);
+}
+function zoom(factor,center){
+ const width=Math.min(data.width*5,Math.max(data.width/2400,view[2]*factor));
+ const ratio=width/view[2];
+ setView([center.x+(view[0]-center.x)*ratio,center.y+(view[1]-center.y)*ratio,width,view[3]*ratio]);
+}
+function focus(){
+ if(!selected)return;
+ const [x,y,r,b]=selected.bbox;
+ const ratio=svg.clientWidth/Math.max(1,svg.clientHeight);
+ const width=Math.max(audit?70:24,(r-x)*1.45,(b-y)*1.45*ratio), height=width/ratio;
+ setView([(x+r-width)/2,(y+b-height)/2,width,height]);
+}
+function renderEndpoints(){
+ endpointArt.replaceChildren();
+ if(mode!=='paths'||!selected||!el('endpoints').checked)return;
+ for(const {start,end} of selected.subpaths||[]){
+  for(const [kind,point] of [['start',start],['end',end]]){
+   if(Array.isArray(point))endpointArt.append(newSvg('circle',{cx:point[0],cy:point[1],class:kind}));
+  }
+ }
+ sizeEndpoints();
+}
+function renderArt(){
+ selectionArt.replaceChildren();
+ svg.toggleAttribute('data-isolated',Boolean(selected&&mode==='paths'&&el('isolate').checked));
+ if(!selected)return;
+ if(mode==='texts'){
+  const [x,y,r,b]=selected.bbox;
+  selectionArt.append(newSvg('rect',{x,y,width:r-x,height:b-y,class:'text-location'}));
+  return;
+ }
+ const original=nodes.get(selected.id);
+ if(!original)return;
+ if(el('isolate').checked){
+  selectionArt.append(endpointArt);renderEndpoints();return;
+ }
+ let copy=original.cloneNode(true);
+ copy.removeAttribute('id');
+ copy.setAttribute('data-ink',getComputedStyle(original).fill==='none'?'stroke':'filled');
+ for(let parent=original.parentElement;parent&&parent!==svg;parent=parent.parentElement){
+  const group=parent.cloneNode(false);
+  group.removeAttribute('id');group.append(copy);copy=group;
+ }
+ selectionArt.append(copy,endpointArt);
+ renderEndpoints();
+}
+function detailsFor(row){
+ const panel=el('detail');
+ panel.replaceChildren();
+ if(!row)return;
+ const fields=document.createElement('dl');
+ function field(name,value){
+  const term=document.createElement('dt'),def=document.createElement('dd');
+  term.textContent=name;def.textContent=value;fields.append(term,def);
+ }
+ if(mode==='paths'){
+  if(row.audit){
+   field('缺失环节',row.audit.stage);field('原方案',row.audit.original);
+   if(row.audit.reference)field('原图分区定位',row.audit.reference);
+  }
+  field('图层',layerName(row));field('命令形状',row.shape);
+  field('线宽',row.strokeWidth==null?'未记录':num(row.strokeWidth)+' pt');
+  if(row.stroke)field('描边',row.stroke);
+  if(row.fill!=null)field('填充',literal(row.fill));
+  if(row.dash?.length)field('虚线（pt）',literal(row.dash));
+ }else{
+  field('标注文字',row.text);if(row.source)field('来源',row.source);
+ }
+ const [x,y,right,bottom]=row.bbox;
+ field('左上（pt）',coord([x,y]));field('右下（pt）',coord([right,bottom]));
+ panel.append(fields);
+ if(mode==='texts')return;
+ function addSection(name,body){
+  if(!body)return;
+  const details=document.createElement('details'),title=document.createElement('summary'),pre=document.createElement('pre');
+  title.textContent=name;pre.textContent=body;details.append(title,pre);panel.append(details);
+ }
+ const parts=row.subpaths||[];
+ addSection('子路径端点 · '+parts.length,parts.map((p,i)=>(i+1)+'. ('+coord(p.start)+') → ('+coord(p.end)+')'+(p.closed?' · 闭合':'')).join('\n'));
+ addSection('页内绘图命令（pt）',literal(row.commands));
+ addSection('原始 SVG 命令',row.nativeD);
+ addSection('SVG 坐标变换',literal(row.transform));
+}
+function select(row,locate=false){
+ nodes.get(selected?.id)?.removeAttribute('data-kept');
+ selected=row;
+ if(row&&mode==='paths')nodes.get(row.id)?.setAttribute('data-kept','');
+ else el('isolate').checked=false;
+ el('selected-title').textContent=row?row.id:(mode==='texts'?'尚未选择文字标注':'尚未选择线划');
+ el('clear').hidden=!row;el('focus').disabled=!row;
+ el('isolate-control').hidden=!(mode==='paths'&&row);
+ el('endpoint-control').hidden=!(mode==='paths'&&row?.subpaths?.length);
+ for(const btn of el('list').querySelectorAll('button[data-row]'))btn.setAttribute('aria-pressed',String(btn.dataset.row===row?.id));
+ detailsFor(row);renderArt();
+ if(locate)focus();
+}
+function renderList(){
+ const q=el('query').value.trim().toLocaleLowerCase();
+ const exactId=/^\d+$/.test(q)&&mode==='paths'?'geo-'+q.padStart(4,'0'):'';
+ const rows=mode==='paths'?filteredPaths:textRows;
+ results=rows.filter(r=>exactId?r.id===exactId:[r.id,r.text,r.audit?.original,r.audit?.reference]
+   .some(value=>value?.toLocaleLowerCase().includes(q)));
+ const limitCount=Math.min(limit,results.length);
+ el('count').textContent=results.length+(mode==='paths'?' 条线划':' 条文字标注');
+ const fragment=document.createDocumentFragment();
+ for(const row of results.slice(0,limitCount)){
+  const btn=document.createElement('button'),id=document.createElement('span'),meta=document.createElement('small');
+  btn.type='button';btn.dataset.row=row.id;btn.setAttribute('aria-pressed',String(row.id===selected?.id));
+  id.className='item-id';id.textContent=row.id;meta.textContent=row.audit?.reference||(mode==='paths'?layerName(row)+' · '+row.shape:row.text);
+  btn.append(id,meta);btn.onclick=()=>select(row,true);fragment.append(btn);
+ }
+ if(limitCount<results.length){
+  const more=document.createElement('button');more.className='more';more.type='button';more.textContent='再显示 '+Math.min(80,results.length-limitCount)+' 条';
+  more.onclick=()=>{limit+=80;renderList()};fragment.append(more);
+ }
+ el('list').replaceChildren(fragment);
+}
+function applyFilters(){
+ const layer=el('layer').value,shape=el('shape').value,stage=el('stage').value;
+ filteredPaths=data.paths.filter(row=>{
+  const visible=mode!=='paths'||((!layer||layerName(row)===layer)&&(!shape||row.shape===shape)&&(!stage||row.audit?.stage===stage));
+  nodes.get(row.id)?.classList.toggle('raw-filtered',!visible);return visible;
+ });
+ if(mode==='paths'&&selected&&!filteredPaths.includes(selected))select(null);
+ limit=80;renderList();el('list').scrollTop=0;
+}
+function changeMode(value){
+ if(mode===value)return;
+ mode=value;select(null);el('query').value='';
+ el('paths-tab').setAttribute('aria-pressed',String(mode==='paths'));el('texts-tab').setAttribute('aria-pressed',String(mode==='texts'));
+ const hint=mode==='paths'?'搜索线划编号，如 geo-1045':'搜索标注文字或编号';
+ el('query').placeholder=hint;el('query').setAttribute('aria-label',hint);el('path-filters').hidden=mode==='texts';
+ applyFilters();
+}
+function pagePoint(x,y){return new DOMPoint(x,y).matrixTransform(svg.getScreenCTM().inverse())}
+function nearestPath(x,y){
+ const point=pagePoint(x,y),scale=svg.getScreenCTM().a,radius=5/scale;
+ const nearby=filteredPaths.filter(row=>{
+  const [l,t,r,b]=row.bbox;
+  return l-radius<=point.x&&point.x<=r+radius&&t-radius<=point.y&&point.y<=b+radius;
+ }).reverse();
+ hitContext.lineCap='round';hitContext.lineJoin='round';
+ for(const pixelRadius of [1.5,3,5]){
+  for(const row of nearby){
+   const [l,t,r,b]=row.bbox;
+   if(l===r&&t===b&&Math.hypot(point.x-l,point.y-t)<=pixelRadius/scale)return row;
+   if(typeof row.commands!=='string'||!row.commands)continue;
+   if(!geometryCache.has(row.id))geometryCache.set(row.id,new Path2D(row.commands));
+   hitContext.lineWidth=2*pixelRadius/scale+(row.strokeWidth||0);
+   if(hitContext.isPointInStroke(geometryCache.get(row.id),point.x,point.y))return row;
+  }
+ }
+ return null;
+}
+function pick(event){
+ if(mode!=='paths'||svg.hasAttribute('data-isolated'))return;
+ const native=document.elementFromPoint(event.clientX,event.clientY)?.closest('[id^="geo-"]');
+ const direct=byId.get(native?.id);
+ const row=direct&&filteredPaths.includes(direct)?direct:nearestPath(event.clientX,event.clientY);
+ if(row)select(row);
+}
+let drag=null;
+svg.addEventListener('pointerdown',event=>{
+ if(event.button!==0||drag)return;
+ drag={id:event.pointerId,x:event.clientX,y:event.clientY,view:[...view],scale:svg.getScreenCTM().a,moved:false};
+ svg.setPointerCapture(event.pointerId);
+});
+svg.addEventListener('pointermove',event=>{
+ if(!drag||drag.id!==event.pointerId)return;
+ const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+ if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+ drag.moved=true;svg.classList.add('dragging');
+ setView([drag.view[0]-dx/drag.scale,drag.view[1]-dy/drag.scale,drag.view[2],drag.view[3]]);
+});
+svg.addEventListener('pointerup',event=>{
+ if(!drag||drag.id!==event.pointerId)return;
+ const moved=drag.moved;drag=null;
+ svg.releasePointerCapture(event.pointerId);svg.classList.remove('dragging');
+ if(!moved)pick(event);
+});
+svg.addEventListener('lostpointercapture',()=>{drag=null;svg.classList.remove('dragging')});
+svg.addEventListener('wheel',event=>{
+ event.preventDefault();zoom(event.deltaY<0?1/1.2:1.2,pagePoint(event.clientX,event.clientY));
+},{passive:false});
+el('paths-tab').onclick=()=>changeMode('paths');el('texts-tab').onclick=()=>changeMode('texts');
+el('layer').onchange=el('shape').onchange=el('stage').onchange=applyFilters;
+el('query').oninput=()=>{limit=80;renderList();el('list').scrollTop=0};
+el('query').onkeydown=event=>{if(event.key==='Enter'&&results.length===1)select(results[0],true)};
+el('isolate').onchange=renderArt;el('endpoints').onchange=renderEndpoints;el('focus').onclick=focus;el('clear').onclick=()=>select(null);
+el('full').onclick=()=>setView([0,0,data.width,data.height]);
+for(const [id,factor] of [['in',1/1.3],['out',1.3]])el(id).onclick=()=>zoom(factor,{x:view[0]+view[2]/2,y:view[1]+view[3]/2});
+new ResizeObserver(sizeEndpoints).observe(svg);
+setView(view);renderList();
+</script></body></html>

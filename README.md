@@ -1,0 +1,48 @@
+# P&ID 工程对象还原与管线追踪
+
+从单页矢量 PDF 提取文字和笔画，按原图端点组装工程对象，生成可追溯到原笔画的管线关系和有向输送路线。程序同时输出原图查看页和脱离底图的重建图，便于检查缺件与误接。
+
+仓库提供本地转换工具和一个独立的 Agent 纠错实验。转换任意本地文件时只运行几何与文字规则。Agent 实验针对 Pāhala 两页开发图，依赖本机留存的实验数据。所有结果默认待核。
+
+## 快速运行
+
+在 Linux 上使用 Python 3.10 或更高版本，并安装 Poppler 的 `pdftocairo`。以下示例使用 Ubuntu 或 Debian。示例图由脚本生成，无需下载工程图或连接模型。
+
+```bash
+sudo apt-get install poppler-utils python3-venv
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/example.py output/example.pdf
+python src/convert.py output/example.pdf --page 1 --out output/demo
+python scripts/test_example.py -v
+```
+
+示例图含 FEED 入口、OUT 出口和一根穿过主管中段的竖线。预期得到 2 个对象、1 条直接连接和 1 条有向路线。第二个测试让出口断开 5 个 PDF 点，预期没有贯通路线。
+
+## 处理自己的图纸
+
+```bash
+python src/convert.py drawing.pdf --page 1 --out output/drawing
+```
+
+页码从 1 开始。为每一页指定独立输出目录，同名文件会被覆盖。默认根据原文中是否有独立的 M 选择识别规则。可通过 `--profile standard` 使用基础规则，或通过 `--profile actuator` 增加执行机构和拆分编号的识别。独立的 M 也可能是其他标注，需要结合图例确认。
+
+| 输出 | 如何核对 |
+|---|---|
+| `viewer.html` | 在浏览器中点选原始路径，查看笔号、坐标和文字 |
+| `raw-paths.json` | 保存来源文件摘要、页码、原始绘图命令和文字 |
+| `graph.json` | 查看对象、管口、直接连接、候选路径、输送路线和非介质关系 |
+| `reconstructed.svg` | 查看只按工程对象、文字及实际连接重画的图 |
+
+坐标以页面左上角为原点，单位为 PDF 点。`objects[].paths` 和 `ports[].source` 可回查原笔号。`links` 记录程序找到的直接连接，`routes` 包含局部可达路径，`delivery` 只保留符合方向和起止对象要求的输送路线。几何相交不自动建立三通，仪表信号线不作为工艺管。图纸连通不能判断实际运行状态。
+
+## 结果和局限
+
+两张开发图从 PDF 重跑所得对象、连接和路线与保存的程序结果逐项一致，合计 54 个主对象、9 个附属构件和 5 条有向输送路线。上述数字只覆盖已核对的项目。纯扫描件、其他项目图例、复杂支路和完整信号网络仍需要单独验证。
+
+- [阶段总结、实测结果与待核问题](docs/results.md)
+- [Agent 修改流程与离线复算](docs/agent.md)
+- [从 PDF 建图的入口](src/convert.py) · [端点追踪](src/field_solver.py) · [按原始笔画修改](src/commit_raw.py)
+
+本仓库只包含代码、说明和用于核对输入的摘要。原始图纸、模型调用记录、生成结果和服务地址均不随仓库发布。

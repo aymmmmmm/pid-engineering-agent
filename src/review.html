@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pāhala　原笔画纠错</title>
+<style>
+body{margin:0;background:#f1f5f7;color:#122f43;font:15px/1.55 system-ui}*{box-sizing:border-box}
+main{max-width:1500px;margin:auto;padding:2.5vw}header,nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:clamp(21px,2vw,32px);margin:0}
+a,strong{color:#02665c}button,select{font:inherit;padding:7px 11px;border:1px solid #c4d1da;background:white;color:inherit;border-radius:6px;cursor:pointer;max-width:100%}
+button:hover{color:white;background:#0d6058}section{background:white;border-radius:10px;padding:14px;margin:14px 0;overflow:auto}
+table{width:100%;min-width:620px;border-collapse:collapse;text-align:center}td,th{padding:6px;border-bottom:1px solid #dde5e8}
+tr:last-child{font-weight:600;color:#076357}p{margin:10px 0 0}#pane{overflow:auto;margin-top:12px}img{width:100%;cursor:zoom-in}img.large{width:2200px;cursor:zoom-out}pre{font:14px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<main><header><h1>Pāhala · 原笔画纠错</h1><nav><select id="case" aria-label="图纸副本"></select><a id="graph">最终数据</a><a href="核验.json">逐项核验</a></nav></header>
+<section><table><thead><tr><th>阶段</th><th>三角标记</th><th>仪表短线</th><th>已核阀</th><th>核对路线</th><th>图内错路</th><th>模型多报</th></tr></thead><tbody id="metrics"></tbody></table>
+<p id="notice" style="font-weight:600;color:#913609"></p><p id="note"></p></section>
+<section><nav><button id="first">初查</button><button id="prev">上一张</button><select id="frame" aria-label="实跑图像"></select><button id="next">下一张</button><button id="last">结尾</button><strong id="state"></strong></nav>
+<div id="pane"><img id="pic" alt="内网模型实际收到的原图与当前重建图"></div><p>原图在左。补查时，橙线是临时显示的原笔，橙点为已建介质口。图中绿色表示副本当前连通情况，可能包含待纠正的错接。</p>
+<h3>模型原答</h3><pre id="answer"></pre><details><summary>本次问题及输入数据</summary><pre id="prompt"></pre></details></section></main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+const notes={'P401现图':'13 组标记按尖端方向、填充、附属仪表和全部原笔评分。P-401 只核对原有路线是否保留。','P501现图':'4 条短线连接仪表与执行机构，不设介质口。','P501历史':'起点仅有四个出口。此处核验入口、四阀和有向路线。','P501错接':'构造的一区阀漏接和三区阀错接。以原图实际端面判断。'};
+let rows;
+for(const k of Object.keys(data))el('case').add(new Option(k,k));
+function draw(i){
+ const r=rows[i];el('pic').src=r.src;el('frame').selectedIndex=i;el('state').textContent=r.status;
+ el('answer').textContent=JSON.stringify(r.answer,null,2);el('prompt').textContent=r.prompt;el('prev').disabled=i==0;el('next').disabled=i==rows.length-1;
+}
+function load(){
+ const k=el('case').value,item=data[k];rows=item.rows;
+ el('notice').textContent=item.notice;el('note').textContent=notes[k];el('graph').href=item.graph;
+ el('metrics').replaceChildren(...item.metrics.map(row=>{const tr=document.createElement('tr');row.forEach((x,i)=>tr.insertCell().textContent=(i===6&&row[0]==='起点'||(i===3&&k==='P401现图'))?'—':x);return tr}));
+ el('frame').replaceChildren(...rows.map((r,i)=>new Option((i+1)+' / '+rows.length+'　'+r.title,i)));
+ draw(rows.length-1)
+}
+el('case').onchange=load;el('frame').onchange=()=>draw(el('frame').selectedIndex);el('prev').onclick=()=>draw(el('frame').selectedIndex-1);el('next').onclick=()=>draw(el('frame').selectedIndex+1);el('first').onclick=()=>draw(0);el('last').onclick=()=>draw(rows.length-1);el('pic').onclick=()=>el('pic').classList.toggle('large');load()
+</script></html>

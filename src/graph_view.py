@@ -1,0 +1,142 @@
+"""由当前图的对象、接点和实际路径生成 SVG。原图与重绘不共用底图。"""
+
+from html import escape
+from io import BytesIO
+
+
+from PIL import Image
+
+from runtime import center
+from sheet import number
+
+
+def intersects(a, b):
+    return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
+
+
+def strokes(g):
+    return {
+        number(k)
+        for o in g["objects"]
+        for k in o["paths"] + [d["path"] for d in o.get("contacts", [])]
+    }
+
+
+def commands(s, g, box, draft=None):
+    html = []
+
+    def path(d, color, width=1, fill="none"):
+        html.append(
+            f'<path d="{d}" stroke="{color}" stroke-width="{width}" fill="{fill}"/>'
+        )
+
+    def pen(k, color):
+        p = s.paths.get(k)
+        if p and intersects(p["bbox"], box):
+            path(
+                p["commands"],
+                color,
+                max(0.9, p["strokeWidth"] or 0.4),
+                color if p["fill"] != "none" else "none",
+            )
+
+    for e in g["links"]:
+        path("M" + " L".join(f"{x} {y}" for x, y in e["points"]), "#058156", 2.1)
+    for o in g["objects"]:
+        for k in o["paths"]:
+            pen(number(k), "#074b83")
+        for t in o.get("contacts", []):
+            pen(number(t["path"]), "#813894")
+        for pid in o.get("words", []) + o.get("captionIds", []):
+            w = s.words.get(number(pid))
+            if w and intersects(w["bbox"], box):
+                x, y = center(w["bbox"])
+                size = (w["bbox"][3] - w["bbox"][1]) * 0.85
+                html.append(
+                    f'<text x="{x}" y="{y + size * 0.32}" font-size="{size}" text-anchor="middle">{escape(w["text"])}</text>'
+                )
+        for p in o.get("ports", []):
+            x, y = p["point"]
+            html.append(f'<circle cx="{x}" cy="{y}" r="2.1" fill="#df6100"/>')
+    if draft:
+        for k in draft.get("body", []) + draft.get("lines", []):
+            pen(k, "#da4c09")
+    return "".join(html)
+
+
+def render(s, g, box, w, h, draft=None):
+    import cairo
+
+    x, y, b, c = box
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {b - x} {c - y}" preserveAspectRatio="none">'
+        + commands(s, g, box, draft)
+        + "</svg>"
+    )
+    canvas = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    ctx = cairo.Context(canvas)
+    ctx.set_source_rgb(1, 1, 1)
+    ctx.paint()
+    import gi
+
+    gi.require_version("Rsvg", "2.0")
+    from gi.repository import Rsvg
+
+    bounds = Rsvg.Rectangle()
+    bounds.width = w
+    bounds.height = h
+    Rsvg.Handle.new_from_data(svg.encode()).render_document(ctx, bounds)
+    return canvas
+
+
+def frame(original, s, g, box, compare, draft=None):
+    import cairo
+
+    x, y, b, c = box
+    scale = min(1020 / (b - x), 850 / (c - y))
+    w, h = round((b - x) * scale), round((c - y) * scale)
+    width, height = 2 * (w + 50), h + 66
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+    ctx = cairo.Context(surface)
+    ctx.set_source_rgb(0.946, 0.962, 0.975)
+    ctx.paint()
+
+    def label(px, py, t, size=14):
+        ctx.set_source_rgb(0.09, 0.20, 0.29)
+        ctx.select_font_face("DejaVu Sans")
+        ctx.set_font_size(size)
+        ctx.move_to(px, py)
+        ctx.show_text(t)
+
+    def rulers(ox):
+        for i in range(11):
+            label(ox + w * i / 10 - 10, 51, str(i * 10))
+            label(ox - 35, 61 + h * i / 10, str(i * 10))
+            ctx.set_source_rgba(0.22, 0.33, 0.45, 0.14)
+            ctx.set_line_width(0.65)
+            ctx.move_to(ox + w * i / 10, 56)
+            ctx.line_to(ox + w * i / 10, 56 + h)
+            ctx.move_to(ox, 56 + h * i / 10)
+            ctx.line_to(ox + w, 56 + h * i / 10)
+            ctx.stroke()
+
+    buf = BytesIO()
+    original.crop((x * 3, y * 3, b * 3, c * 3)).resize((w, h), Image.LANCZOS).save(
+        buf, format="PNG"
+    )
+    buf.seek(0)
+    ctx.set_source_surface(cairo.ImageSurface.create_from_png(buf), 40, 56)
+    ctx.paint()
+    label(40, 24, "A   PDF", 19)
+    rulers(40)
+    if compare:
+        ctx.set_source_surface(render(s, g, box, w, h, draft), 90 + w, 56)
+        ctx.paint()
+        label(90 + w, 24, "B   REBUILD" + ("   /   DRAFT" if draft else ""), 19)
+        rulers(90 + w)
+    else:
+        label(90 + w, 24, "B   HIDDEN", 19)
+    stream = BytesIO()
+    surface.write_to_png(stream)
+    stream.seek(0)
+    return Image.open(stream).convert("RGB")
