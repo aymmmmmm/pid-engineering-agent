@@ -48,6 +48,10 @@ class Page:
             number(t["id"]): t for t in raw["texts"] if t["source"] == "PDF text"
         }
         _, self.lines = infrastructure(raw)
+        if raw.get("adaptive"):
+            from adaptive_lines import analyze
+
+            self.recognition = analyze(self)
 
     def forms(self, g):
         occupied = {p for o in g["objects"] for p in o["paths"]}
@@ -245,6 +249,11 @@ class Desk:
         }
         free_text = sum(t["id"] not in words for t in s.words.values())
         limits = []
+        if hasattr(s, "recognition"):
+            if not s.recognition["vector"]:
+                limits.append("缺少矢量原笔，扫描页待核")
+            elif any(o.get("evidence", {}).get("topology") for o in g["objects"]):
+                limits.append("新增设备的完整管口和流向尚未验证")
         if unexplained or free_text:
             limits.append(f"未归属{unexplained}笔、{free_text}词，含可能的图框与注释")
         if any(

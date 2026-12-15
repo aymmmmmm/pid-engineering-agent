@@ -103,8 +103,15 @@ def run(desk, original, client, root, budget, goal):
     return report
 
 
-def prepare_page(pdf, page, root, start=None):
-    raw = export(pdf, page, root)
+def prepare_page(pdf, page, root, start=None, *, adaptive=False, ocr=False):
+    if adaptive:
+        from adaptive_input import extract
+
+        raw = extract(pdf, page, root, ocr)
+        if not raw["paths"]:
+            raise ValueError("扫描页没有可编辑的矢量原笔")
+    else:
+        raw = export(pdf, page, root)
     s = Page(raw)
     if start:
         g = read(start)

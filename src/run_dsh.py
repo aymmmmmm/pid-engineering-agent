@@ -151,7 +151,15 @@ def main():
         action="store_true",
         help="先做可复算的几何复核，再由 DSH 独立审查",
     )
+    p.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="按页识别设备轮廓，核查管口，包含程序复核",
+    )
+    p.add_argument("--ocr", action="store_true", help="使用本地 Tesseract 补读英文标注")
     args = p.parse_args()
+    if args.ocr and not args.adaptive:
+        p.error("--ocr 需要 --adaptive")
     if (
         min(args.page, args.timeout, args.budget) < 1
         or not args.live
@@ -160,9 +168,15 @@ def main():
         p.error("页码、轮数和超时须为正，需显式 --live 并配置已授权的 PID_MODEL_URL")
     out = args.out.resolve()
     out.mkdir(exist_ok=False, parents=True)
-    s, desk = prepare_page(args.pdf.resolve(strict=True), args.page, out)
+    s, desk = prepare_page(
+        args.pdf.resolve(strict=True),
+        args.page,
+        out,
+        adaptive=args.adaptive,
+        ocr=args.ocr,
+    )
     g = desk.g
-    if args.with_program:
+    if args.with_program or args.adaptive:
         from program_review import prepare
 
         g = prepare(s, g, out)

@@ -138,6 +138,8 @@ def inspect_object(s, g, key):
         actuatorContacts=related,
         routes=[r for r in paths(g) if key in r],
     )
+    if "evidence" in o:
+        data["evidence"] = o["evidence"]
     return data, box
 
 

@@ -52,12 +52,18 @@ def review(s, g):
         except ValueError as exc:
             item.update(kept=False, reason=str(exc))
         attempts.append(item)
+    if hasattr(s, "recognition"):
+        from adaptive_lines import merge
+
+        stage = rebuild_all(s, merge(s, stage, attempts))
     return stage, attempts
 
 
 def prepare(s, g, out):
     initial = rebuild_all(s, g["objects"])
     final, attempts = review(s, initial)
+    if hasattr(s, "recognition"):
+        save(out / "recognition.json", s.recognition)
     save(out / "program.json", dict(initial=initial, attempts=attempts))
     return final
 

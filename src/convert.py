@@ -9,15 +9,24 @@ from inspect_raw_pdf import export
 from plant import Drawing
 
 
-def convert(pdf, page, directory, profile="auto", with_program=False):
-    raw = export(pdf, page, directory)
+def convert(
+    pdf, page, directory, profile="auto", with_program=False, adaptive=False, ocr=False
+):
+    if ocr and not adaptive:
+        raise ValueError("--ocr 需要 --adaptive")
+    if adaptive:
+        from adaptive_input import extract
+
+        raw = extract(pdf, page, directory, ocr)
+    else:
+        raw = export(pdf, page, directory)
     extended = profile == "actuator" or (
         profile == "auto"
         and any(w["source"] == "PDF text" and w["text"] == "M" for w in raw["texts"])
     )
     drawing = Drawing(raw, extended)
     graph = drawing.full
-    if with_program:
+    if with_program or adaptive:
         from drawing_tools import Page
         from program_review import prepare
         from engineering import engineering_index
@@ -31,7 +40,7 @@ def convert(pdf, page, directory, profile="auto", with_program=False):
         for key in ("source", "page", "sha256", "width", "height", "units", "origin")
     }
     graph["profile"] = "actuator" if extended else "standard"
-    graph["review"] = "待核"
+    graph["review"] = "待核" if raw["paths"] else "扫描页缺少矢量原笔，无法还原"
     (directory / "graph.json").write_text(
         json.dumps(graph, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -53,10 +62,28 @@ def main():
     parser.add_argument(
         "--with-program", action="store_true", help="复核阀口和附属构件，导出管线索引"
     )
+    parser.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="按页识别设备轮廓，核查管口，包含程序复核",
+    )
+    parser.add_argument(
+        "--ocr", action="store_true", help="使用本地 Tesseract 补读英文标注"
+    )
     args = parser.parse_args()
+    if args.ocr and not args.adaptive:
+        parser.error("--ocr 需要 --adaptive")
     if args.page < 1:
         parser.error("页码从 1 开始")
-    graph = convert(args.pdf, args.page, args.out, args.profile, args.with_program)
+    graph = convert(
+        args.pdf,
+        args.page,
+        args.out,
+        args.profile,
+        args.with_program,
+        args.adaptive,
+        args.ocr,
+    )
     print(json.dumps({k: len(graph[k]) for k in ("objects", "links", "delivery")}))
 
 
