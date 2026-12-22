@@ -12,6 +12,7 @@ LABELS = {
     "trace_pipeline": "查阅管线和端点",
     "simulate_change": "试改阀口并比较上下游",
     "overview": "全页对照",
+    "raw_outlines": "独立读取轮廓与局部文字",
     "measure": "测量及列出可核对的修改",
     "inspect": "分区核对",
     "try_measured": "按测量编号试改",

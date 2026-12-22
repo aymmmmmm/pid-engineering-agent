@@ -109,7 +109,13 @@ def network(s, g):
 def engineering_index(s, g):
     """只导出派生数据。真实管线方向来自 delivery，邻接本身不证明输送。"""
     objects = by_id(g)
+    interpreted = [
+        e
+        for e in active_lines(s, g["objects"])
+        if e.get("interpretation") and any(e["id"] in v["paths"] for v in g["links"])
+    ]
     return dict(
+        **({"interpretations": interpreted} if interpreted else {}),
         **network(s, g),
         objects={
             k: dict(
@@ -251,7 +257,7 @@ def inspect_junction(s, g, at):
         for v in attachments(g).get("measurementBranches", [])
         if dist(at, v["at"]) < 0.48
     ]
-    if len(taps) == 1 and not candidates:
+    if taps and not candidates and len({t["main"] for t in taps}) == 1:
         v = taps[0]
         x, y = v["at"]
 
@@ -266,7 +272,8 @@ def inspect_junction(s, g, at):
             )
 
         routes = [list(map(short, r["order"])) for r in g["delivery"] if passes_tap(r)]
-        return dict(**v, kind="measurement", mainRoutes=routes), [
+        group = {"branches": taps} if len(taps) > 1 else {}
+        return dict(**v, **group, kind="measurement", mainRoutes=routes), [
             max(0, x - 100),
             max(0, y - 155),
             min(s.box[2], x + 100),

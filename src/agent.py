@@ -104,7 +104,15 @@ def run(desk, original, client, root, budget, goal):
 
 
 def prepare_page(
-    pdf, page, root, start=None, *, adaptive=False, ocr=False, topology=False
+    pdf,
+    page,
+    root,
+    start=None,
+    *,
+    adaptive=False,
+    ocr=False,
+    topology=False,
+    empty=False,
 ):
     if adaptive or topology:
         from adaptive_input import extract
@@ -114,8 +122,15 @@ def prepare_page(
             raise ValueError("扫描页没有可编辑的矢量原笔")
     else:
         raw = export(pdf, page, root)
+    if empty:
+        if start:
+            raise ValueError("空图模式不能加载已有工程图")
+        raw["independentStart"] = True
+        save(root / "raw-paths.json", raw)
     s = Page(raw)
-    if start:
+    if empty:
+        g = {"objects": []}
+    elif start:
         g = read(start)
         if any(
             g.get("source", {}).get(k) != raw[k]

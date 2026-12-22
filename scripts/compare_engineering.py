@@ -26,7 +26,7 @@ def retained_edits(history):
             prior.add(tool)
         if not isinstance(result, dict) or "rejected" in result:
             continue
-        if tool in ("read_area", "survey", "revisit") or (
+        if tool in ("read_area", "survey", "revisit", "raw_outlines") or (
             tool == "zoom" and args.get("raw")
         ):
             raw.update(map(int, result["pens"]))
@@ -37,7 +37,12 @@ def retained_edits(history):
             if tool != "draft":
                 continue
             for op, outcome in zip(args["ops"], result["results"], strict=True):
-                if outcome != "试装" or op["kind"] not in ("tap", "motor", "splice"):
+                if outcome != "试装" or op["kind"] not in (
+                    "tap",
+                    "motor",
+                    "splice",
+                    "create",
+                ):
                     continue
                 pens = ids(op["pens"])
                 pending.append(

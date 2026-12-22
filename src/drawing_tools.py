@@ -36,6 +36,7 @@ def rebuild_all(sheet, objects):
     taps = [
         dict(o["measurement"], fitting=o["id"]) for o in objects if o.get("measurement")
     ]
+    taps.extend(o["pressureBranch"] for o in objects if o.get("pressureBranch"))
     if taps:
         g["measurementBranches"] = taps
     return g
@@ -54,7 +55,7 @@ class Page:
             number(t["id"]): t for t in raw["texts"] if t["source"] == "PDF text"
         }
         _, self.lines = infrastructure(raw)
-        if raw.get("adaptive"):
+        if raw.get("adaptive") and not raw.get("independentStart"):
             from adaptive_lines import analyze
 
             self.recognition = analyze(self)
@@ -112,7 +113,7 @@ class Page:
                 )
             expected = (
                 sorted(sum(touches, []))
-                if o.get("form") == "overlay"
+                if o.get("form") in ("overlay", "outline")
                 else sorted(set(sum(touches, [])))
             )
             out[short(o["id"])] = dict(

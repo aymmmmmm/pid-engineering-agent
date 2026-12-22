@@ -60,6 +60,15 @@ def verify(root):
             strict=status.get("reviewProtocol") == PROTOCOL,
             show_delta=status.get("portEvidence", False),
         )
+        if session.s.raw.get("independentStart"):
+            require(
+                not status.get("programReview")
+                and not any(
+                    session.start.get(k)
+                    for k in ("objects", "links", "routes", "delivery")
+                ),
+                "空图会话包含已有工程结果",
+            )
         if status.get("programReview"):
             verify_program(root, session)
         for step, row in enumerate(calls):

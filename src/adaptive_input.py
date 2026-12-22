@@ -95,5 +95,9 @@ def extract(pdf, page, out, ocr=False, topology=False):
     )
     if topology:
         raw["adaptive"]["topology"] = True
+        if ocr and raw["paths"] and not any(p.get("layer") for p in raw["paths"]):
+            from outline_text import read_regions
+
+            raw["adaptive"]["localText"] = read_regions(pdf, page, raw)
     save(out / "raw-paths.json", raw)
     return raw

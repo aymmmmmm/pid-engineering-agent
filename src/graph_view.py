@@ -41,8 +41,18 @@ def commands(s, g, box, draft=None):
                 color if p["fill"] != "none" else "none",
             )
 
+    inferred = {e["id"] for e in getattr(s, "lines", []) if e.get("interpretation")}
     for e in g["links"]:
-        path("M" + " L".join(f"{x} {y}" for x, y in e["points"]), "#058156", 2.1)
+        if inferred.isdisjoint(e["paths"]):
+            path("M" + " L".join(f"{x} {y}" for x, y in e["points"]), "#058156", 2.1)
+            continue
+        for pid, (x, y), (a, b) in zip(e["paths"], e["points"], e["points"][1:]):
+            if pid in inferred:
+                html.append(
+                    f'<path d="M{x} {y} L{a} {b}" stroke="#b05b09" stroke-width="1.6" stroke-dasharray="3 2"/>'
+                )
+            else:
+                path(f"M{x} {y} L{a} {b}", "#058156", 2.1)
     if getattr(s, "raw", {}).get("adaptive", {}).get("topology"):
         used = {p for e in g["links"] for p in e["paths"]}
         for line in getattr(s, "recognition", {}).get("network", {}).get("lines", []):
@@ -62,6 +72,19 @@ def commands(s, g, box, draft=None):
             pen(number(k), "#074b83")
         for t in o.get("contacts", []):
             pen(number(t["path"]), "#813894")
+        for e in o.get("pressureBranch", {}).get("segments", []):
+            x, y = e["a"]
+            a, b = e["b"]
+            path(f"M{x} {y} L{a} {b}", "#813894", 0.9)
+        for label in o.get("evidence", {}).get("labels", []):
+            x, y = center(label["bbox"])
+            size = (label["bbox"][3] - label["bbox"][1]) * 0.85
+            text = o["tag"]
+            if label["field"] in ("letters", "upper", "digits"):
+                text = text.split("-")[int(label["field"] == "digits")]
+            html.append(
+                f'<text x="{x}" y="{y + size * 0.32}" font-size="{size}" text-anchor="middle">{escape(text)}</text>'
+            )
         for pid in o.get("words", []) + o.get("captionIds", []):
             w = s.words.get(number(pid))
             if w and intersects(w["bbox"], box):

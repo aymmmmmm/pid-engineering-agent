@@ -165,6 +165,11 @@ def tank_labels(tanks, words, pens, eps):
 
 
 def annotate(s, g):
+    traced = s.recognition.get("network", {})
+    if traced.get("unlayered") and g["links"]:
+        from pressure_taps import annotate as pressure
+
+        return pressure(s, g["objects"], traced), []
     active = {k for e in g["links"] for k in e["paths"]}
     lines = [
         e

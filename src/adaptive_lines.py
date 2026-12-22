@@ -124,6 +124,19 @@ def analyze(sheet):
         from pipe_network import extend
 
         extend(sheet, result, lines, symbols.eps)
+        if "localText" in raw and not bodies and not result.get("network"):
+            from outline_objects import automatic
+            from unlayered import network
+
+            result["bodies"] = automatic(sheet)
+            try:
+                traced = network(sheet, result["bodies"])
+            except ValueError as exc:
+                result["networkReview"] = str(exc)
+            else:
+                result.pop("networkReview", None)
+                result["network"] = traced
+                sheet.lines = traced["lines"]
     return result
 
 
