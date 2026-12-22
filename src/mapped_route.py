@@ -217,11 +217,23 @@ def install(s, g, op, added, edges):
         "同一原笔重复归属",
     )
     for obj in g["objects"]:
+        if (
+            obj["kind"] == "mark"
+            and not obj.get("ports")
+            and not obj.get("tag")
+            and obj["id"] not in linked
+            and op["kind"] == "journey"
+            and any(
+                o["kind"] == "meter" and o["paths"] == obj["paths"] for o in added[1:]
+            )
+        ):
+            continue
         if obj in added[1:]:
             continue
         if obj["id"] == pump["id"]:
             require(
-                obj["kind"] == "pump"
+                obj["kind"] == pump["kind"]
+                and obj["kind"] in ("pump", "tank")
                 and obj["id"] not in linked
                 and set(obj["paths"]) <= set(pump["paths"])
                 and obj["tag"] in ("", op["tag"])
@@ -244,9 +256,60 @@ def install(s, g, op, added, edges):
     return result
 
 
+def merge_stems(s, existing, lines, changed):
+    """分支从主管中段接入时，按实接位置分割，保留未走过的余段。"""
+    from corridor import axis, network
+    from ink_view import ink
+    from sheet import number
+
+    net = network(ink(s))
+    for key in sorted(changed):
+        old = [r for r in existing if r["id"] == key]
+        require(len(old) == 1 and not old[0]["flow"], "不能覆写已拆分或有向的原管")
+        base = old[0]
+        a, b = base["a"], base["b"]
+        i = axis(a, b)
+        ends = sorted([a, b], key=lambda p: p[i])
+        marker = net.arrow_extensions.get(number(key))
+        if marker:
+            pos = int(marker[1] > 0)
+            require(dist(ends[pos], marker[2]) <= max(s.box) * 0.03, "箭头超出原笔")
+            ends[pos] = marker[2]
+        selected = [e for e in lines if e["id"] == key and not e.get("bridge")]
+        points = {v[i]: v for v in ends}
+        for edge in selected:
+            for t in ("a", "b"):
+                v = edge[t]
+                require(hits(v, ends, net.e), "管端超出原笔范围")
+                if all(abs(v[i] - u) > net.e for u in points):
+                    points[v[i]] = v
+                else:
+                    points[min(points, key=lambda u: abs(v[i] - u))] = v
+        if len(points) == 2 and len(selected) == 1:
+            continue
+        lines = [e for e in lines if e not in selected]
+        order = sorted(points)
+        for l, r in zip(order, order[1:]):
+            cover = [
+                e
+                for e in selected
+                if min(e["a"][i], e["b"][i]) <= l + net.e
+                and max(e["a"][i], e["b"][i]) >= r - net.e
+            ]
+            if not cover:
+                lines.append(dict(base, a=points[l], b=points[r]))
+                continue
+            dirs = {e["a"][i] < e["b"][i] for e in cover}
+            require(len(dirs) == 1, "同一段主管被反向使用")
+            x, y = (l, r) if dirs.pop() else (r, l)
+            lines.append(dict(cover[0], a=points[x], b=points[y]))
+    return lines
+
+
 def verified_lines(s, objects, existing):
     current = {o["id"]: o for o in objects}
     occupied = {e["id"] for e in existing}
+    changed = set()
     lines = []
     for obj in objects:
         if not obj.get("connection"):
@@ -267,7 +330,13 @@ def verified_lines(s, objects, existing):
             "路线证据与对象或管口不一致",
         )
         for e in edges:
-            if e["id"] in occupied and not e.get("bridge"):
+            if (
+                e["id"] in occupied
+                and not e.get("bridge")
+                and spec["kind"] == "journey"
+            ):
+                changed.add(e["id"])
+            elif e["id"] in occupied and not e.get("bridge"):
                 prior = [r for r in existing if r["id"] == e["id"]]
                 # 仅允许整根无向管笔补方向，不能覆盖支管、已有流向或切开的笔。
                 require(
@@ -287,7 +356,7 @@ def verified_lines(s, objects, existing):
             )
             if e not in lines:
                 lines.append(e)
-    return lines
+    return merge_stems(s, existing, lines, changed) if changed else lines
 
 
 def feedback(s, op, seen):

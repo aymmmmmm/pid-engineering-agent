@@ -10,6 +10,7 @@ from part_graph import hits
 from outline_objects import entity
 from field_survey import montage
 from sheet import number
+from fragments import groups, supported
 
 KINDS = {
     "pump",
@@ -68,6 +69,26 @@ def shell(m, ids):
 def matches(m, b):
     # 允许多段设备编号。文字只能落在给定主体近邻。
     for q in labels(m, b):
+        if re.fullmatch(r"[A-Za-z]{1,9}", q["text"]):
+            x, y = center(q["bbox"])
+            h = max(dimensions(q["bbox"])[1], m.tol * 2)
+            for n in m.texts:
+                if n.get("source") != q.get("source") or not re.fullmatch(
+                    r"#?\d+[A-Z]?", n["text"]
+                ):
+                    continue
+                a, c = center(n["bbox"])
+                if (
+                    abs(c - y) < h * 0.35
+                    and -0.15 * h < n["bbox"][0] - q["bbox"][2] < h * 0.95
+                    and dist((a, c), center(b)) < max(dimensions(b)) * 1.65
+                ):
+                    yield dict(
+                        text=q["text"] + " " + n["text"],
+                        bbox=union([q["bbox"], n["bbox"]]),
+                        source="joined",
+                        tokens=[q, n],
+                    )
         if (
             re.fullmatch(r"[A-Z0-9]+(?:[\s#–—_./-]+[A-Z0-9]+)*", q["text"], re.I)
             and re.search("[a-zA-Z]", q["text"])
@@ -78,7 +99,12 @@ def matches(m, b):
 
 def parts(m, op):
     k = op["item"]
-    ids = op.get("pens", m.groups.get(k, [k]))
+    ids = op.get(
+        "pens",
+        groups(m).get(k, m.groups.get(k, [k]))
+        if op.get("expand")
+        else m.groups.get(k, [k]),
+    )
     require(
         isinstance(ids, list)
         and k in ids
@@ -91,18 +117,32 @@ def parts(m, op):
 
 def make(m, op):
     ids = parts(m, op)
-    b = contours(m, ids)
     kind = op["type"]
+    if kind == "symbol":
+        require(
+            0 < len(ids) <= 100 and all(k in m.box for k in ids), "临时分组最多100笔"
+        )
+        b = union(m.box[k] for k in ids)
+        require(max(dimensions(b)) > 0, "空轮廓")
+    else:
+        b = contours(m, ids)
     require(kind in KINDS, "类型待核可用 symbol")
     if kind == "pump":
         require(
-            curved(m, ids) and shell(m, ids),
+            (curved(m, ids) and shell(m, ids)) or supported(m, ids, b),
             "请检查外壳弧线与闭合边界，暂不能确认泵可先用 symbol",
         )
     obj = entity(m.s.paths[ids[0]], kind)
     obj.update(
         source="Agent", paths=[m.s.paths[k]["id"] for k in ids], bbox=b, sketch=True
     )
+    if kind == "symbol":
+        meaning = op.get("meaning", "")
+        require(
+            isinstance(meaning, str) and len(meaning) <= 100 and not op.get("tag"),
+            "类别待核时用 meaning 记录含义，定类后再补位号",
+        )
+        obj.update(name=meaning or "待核符号", provisional=True)
     tag = op.get("tag") or ""
     if tag:
         words = [q for q in matches(m, b) if compact(q["text"]) == compact(tag)]
@@ -169,6 +209,8 @@ def save(s, g, op, seen):
             ),
             **op,
         )
+        if op.get("expand"):
+            op["pens"] = groups(m).get(op["item"], op["pens"])
     ids = parts(m, op)
     require(set(ids).issubset(seen), "先查阅全部原笔")
     obj = make(m, op)
@@ -193,6 +235,7 @@ def layout(m, b, ids):
 
 def gallery(s, image, seen, rect, offset):
     from corridor import network
+    from navigate import starts
 
     m = ink(s)
     x, y, u, v = rect
@@ -203,9 +246,21 @@ def gallery(s, image, seen, rect, offset):
     rows = {}
     counts = {}
     net = network(m)
+    used = set()
     for k, ids, b in m.shapes():
         if not contains(area, *center(b)):
             continue
+        full = groups(m).get(k, ids)
+        if len(full) > len(ids):
+            expanded = union(m.box[j] for j in full)
+            if (
+                network(m).neighbors(full, expanded)
+                and max(dimensions(expanded)) > max(dimensions(b)) * 1.12
+            ):
+                ids, b = full, expanded
+        if tuple(ids) in used:
+            continue
+        used.add(tuple(ids))
         code = layout(m, b, ids)
         counts[code] = counts.get(code, 0) + 1
         rows[k] = (ids, b, code, net.neighbors(ids, b))
@@ -213,6 +268,13 @@ def gallery(s, image, seen, rect, offset):
     def rank(k):
         ids, b, code, ends = rows[k]
         return (
+            bool(
+                ends
+                and any(
+                    re.search(r"(?i)\bP(?:UMP)?[-— #]*\d", q["text"])
+                    for q in matches(m, b)
+                )
+            ),
             bool(ends),
             bool(counts[code] > 1),
             code[2],
@@ -227,10 +289,12 @@ def gallery(s, image, seen, rect, offset):
         ids, b, code, ends = rows[k]
         items[k] = dict(
             pens=ids,
+            expand=ids != m.groups.get(k, [k]),
             similar=counts[code],
             at=list(map(round, center(b))),
             touch=sorted(ends),
-            text=[q["text"] for q in matches(m, b)][:5],
+            ports=[k for k, a, c in starts(net, ids, b)],
+            text=list(dict.fromkeys(q["text"] for q in matches(m, b)))[:5],
         )
         boxes[k] = dict(box=b)
         seen.update(ids)

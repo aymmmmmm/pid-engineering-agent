@@ -35,6 +35,8 @@ def retained_edits(history):
             "field_scan",
             "inspect_route",
             "gallery",
+            "dissect",
+            "navigate",
             "explore",
             "ink_sight",
             "ink_view",
@@ -73,6 +75,7 @@ def retained_edits(history):
                     "ink",
                     "ink_body",
                     "symbol",
+                    "regroup",
                     "journey",
                 ):
                     continue
@@ -90,6 +93,7 @@ def retained_edits(history):
                         "ink",
                         "ink_body",
                         "symbol",
+                        "regroup",
                         "journey",
                     )
                     else set()

@@ -34,6 +34,8 @@ from vision import digest, read, save
 TOOLS = {
     "inspect_route",
     "gallery",
+    "dissect",
+    "navigate",
     "explore",
     "ink_sight",
     "ink_view",
@@ -111,6 +113,7 @@ class Workspace:
         self.mapped = set()
         self.ink_seen = set()
         self.offered = {}
+        self.read_paths = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -137,7 +140,12 @@ class Workspace:
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
-                if op["kind"] == "symbol":
+                if op["kind"] == "regroup":
+                    from fragments import regroup
+
+                    stage = regroup(self.s, stage, op, self.ink_seen | self.seen)
+                    self.offered.clear()
+                elif op["kind"] == "symbol":
                     from sketch import save as save_symbol
 
                     stage = save_symbol(self.s, stage, op, self.ink_seen | self.seen)
@@ -145,7 +153,7 @@ class Workspace:
                 elif op["kind"] == "journey":
                     from journey import apply
 
-                    stage = apply(self.s, stage, op, self.offered)
+                    stage = apply(self.s, stage, op, self.offered, self.read_paths)
                 elif op["kind"] == "ink":
                     from ink_route import apply
 
@@ -254,6 +262,7 @@ class Workspace:
                     "ink",
                     "ink_body",
                     "symbol",
+                    "regroup",
                     "journey",
                     "connect",
                     "discharge",
@@ -371,6 +380,18 @@ class Workspace:
             from mapped_route import inspect_route
 
             return inspect_route(self.s, self.image, args["lines"], self.mapped)
+        if name == "dissect":
+            from fragments import dissect
+
+            self.ink_seen.update(self.seen)
+            return dissect(self.s, self.image, args["items"], self.ink_seen)
+        if name == "navigate":
+            from navigate import navigate
+
+            self.ink_seen.update(self.seen)
+            return navigate(
+                self.s, self.image, self.ink_seen, args["trail"], self.read_paths
+            )
         if name == "gallery":
             from sketch import gallery
 
@@ -385,7 +406,12 @@ class Workspace:
                 and all(k in self.s.paths for k in args["items"]),
                 "选择已保留的泵编号",
             )
-            return observe(self.s, self.image, args["items"], d.g, self.offered)
+            info, pic = observe(self.s, self.image, args["items"], d.g, self.offered)
+            for row in info["walks"].values():
+                self.ink_seen.update(abs(k) for k in row["ports"])
+                for path in row["paths"]:
+                    self.ink_seen.update(path["lines"])
+            return info, pic
         if name == "ink_sight":
             from ink_view import sight
 
@@ -812,12 +838,22 @@ def serve(root):
 
     @server.tool()
     def gallery(rect: list[float], why: str, offset: int = 0):
-        """查看整页 [0,0,100,100] 或局部原图小图、相似轮廓、零件原笔和接触笔。自行读图判断类别，先 draft kind=symbol,item=图号整数,type=pump 等，可不填 tag。"""
+        """查看整页 [0,0,100,100] 或局部原图小图、相似轮廓、零件原笔和接触笔。自行读图判断类别，先 draft kind=symbol,item=图号整数,type=pump 等，可不填 tag。expand=true 表示扩展的笔组，需照填 expand=true 或完整 pens。"""
         return invoke("gallery", locals())
 
     @server.tool()
+    def dissect(items: list[int], why: str):
+        """拆开已阅原笔组，复查同层相接部件、包围框、外接管、同形组和附近原文，返回可自选的 pens。"""
+        return invoke("dissect", locals())
+
+    @server.tool()
+    def navigate(trail: list[int], why: str):
+        """从已见直管笔或 explore.ports 任一端自由追踪。右、下为正，左、上为负。初次 trail=[有符号笔号]，每到分支从 next 选一项追加再调用。到出口后 journey 可用 trail 代替 choice。"""
+        return invoke("navigate", locals())
+
+    @server.tool()
     def explore(items: list[int], why: str):
-        """对已保存的泵 item 整数数组，实测到箭头的各条走法并核对沿途局部原图。按 stops 顺序自行判读每段间隔，试装 kind=journey。"""
+        """对已保存的任意主体 item 整数数组，实测到箭头的各条走法并核对沿途局部原图。按 stops 顺序自行判读每段间隔，试装 kind=journey。"""
         return invoke("explore", locals())
 
     @server.tool()
@@ -946,7 +982,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """先用 kind=symbol,item=原笔组整数,type=pump 等，可独立建主体。可选 pens 整数数组指定已阅原笔，之后用同 item 更新，可补 tag，已接管的泵也能单独补位号。explore 后用 kind=journey,item=起点编号,choice=路径序号,types=按 stops 逐项填 valve/reducer/seal/meter/filter/bridge。ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """类别待核用 type=symbol,meaning=暂定含义,pens 可组合任意已阅原笔，不能用于正式输送。拆分合并用 kind=regroup,items=[原主体整数],parts=[{item,type,pens}]。先用 kind=symbol,item=原笔组整数,type=pump 等，可独立建主体。可选 pens 整数数组指定已阅原笔，expand=true 自动选取同层扩展组，之后用同 item 更新，可补 tag，已接管的泵也能单独补位号。explore 后用 kind=journey,item=起点编号,choice=路径序号或 trail=navigate 确认过的走法,types=按 stops 逐项填 valve/reducer/seal/expansion_joint/coupling/meter/filter/bridge。ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

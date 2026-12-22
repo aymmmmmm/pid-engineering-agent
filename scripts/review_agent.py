@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "dissect": "核对原笔分组、接点与同形符号",
+    "navigate": "沿管笔核对分支和出口",
     "inspect_route": "核对自主选择的路线原图",
     "gallery": "核对重复轮廓和原笔",
     "explore": "核对从已建主体到出口的走法",

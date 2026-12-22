@@ -325,7 +325,7 @@ class Gateway:
                 and "mcp__pid__draft" in tools
             ):
                 payload["messages"][-1]["content"] += (
-                    " 试装未保留。先按 corrections 核对对象类别、部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
+                    " 泵体不完整请用 dissect 查笔并重组，若有 expand 请核对扩展组。试装未保留。先按 corrections 核对对象类别、部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
                 )
                 if any(
                     op.get("kind") == "ink"
@@ -337,7 +337,7 @@ class Gateway:
                     )
                 if history[-1]["result"].get("review"):
                     payload["messages"][-1]["content"] += (
-                        " 已重发所选部件局部原图和百分比中心。检查报错的部件。只修改被拒的类别，立即再试 journey。带流量仪表的矩形表体与带波纹的密封区分。"
+                        " 已重发所选部件局部原图和百分比中心。检查报错的部件。先逐项看 results，立即改正所有被拒的类别再试 journey。矩形表体可为 meter，平行线接头 coupling，波纹接头 expansion_joint，bridge 必须零笔。"
                     )
                 if "connect" in str(history[-1]["args"].get("ops", [])):
                     payload["messages"][-1]["content"] += (
@@ -370,11 +370,11 @@ class Gateway:
                     )
                 if observed["tool"] == "gallery":
                     payload["messages"][-1]["content"] += (
-                        " 先检查当前页多笔、同形且有外接管的重复轮廓，结合原图找泵壳。若已见泵就不要翻页，立即批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，不需要位号，不必给 pens。圆形电机与仪表不要当泵。成功后 commit，立刻 explore。"
+                        " 先核对 text 含 PUMP 加数字或设备位号的多笔组，检查外接管和同形组。多个不同泵号同时出现时要拆分。原图已见泵组直接试装，避免翻页，避免先装在线部件，结合原图找泵壳。若已见泵就不要翻页，立即批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，expand 为 true 的组必须填 expand:true，text 有单独对应的泵编号就照抄 tag，其他先不填。圆形电机与仪表不要当泵。成功后 commit，立刻 explore。"
                     )
                 if observed["tool"] == "explore" and data.get("walks"):
                     payload["messages"][-1]["content"] += (
-                        " 对所有能够走到出口的泵立刻批量 draft kind=journey,item=泵号整数,choice=所选序号,types=按 stops 逐项判读，不包括 exit。留白跨线 bridge，斜挡板和菱形均为 valve，异径 reducer，波纹密封 seal，流量计 meter。须结合原图判断。"
+                        " 根据原图比较路线，优先选择通向对应下游的出口，注意非工艺支路。对所有能够走到出口的泵立刻批量 draft kind=journey,item=泵号整数,choice=所选序号,types=按 stops 逐项判读，不包括 exit。留白跨线 bridge，斜挡板和菱形均为 valve，异径 reducer，矩形波纹接头 expansion_joint，平行线接头 coupling，环形密封 seal，流量计 meter。没有可用选择时从 ports 选有符号的管笔号用 navigate。"
                     )
                 if (
                     observed["tool"] == "decide"
@@ -382,6 +382,10 @@ class Gateway:
                 ):
                     payload["messages"][-1]["content"] += (
                         " 若已建泵，未追通时立刻 explore(items=全部已保存泵编号整数数组)。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
+                    )
+                if observed["tool"] == "navigate":
+                    payload["messages"][-1]["content"] += (
+                        " 从 next 选择真实去向追加到 trail，出口处提交 journey 的 trail 和 types。"
                     )
                 if observed["tool"] == "ink_view":
                     payload["messages"][-1]["content"] += (

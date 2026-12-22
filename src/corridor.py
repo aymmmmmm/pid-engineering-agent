@@ -20,6 +20,7 @@ def tip(m, k):
     if (
         min(w, h) < m.tol * 2
         or max(w, h) < min(w, h) * 1.15
+        and len(m.v.get(k, [])) < 7
         or max(w, h) > m.span * 0.09
     ):
         return
@@ -37,21 +38,25 @@ def tip(m, k):
         and not hits(pt(i, b[i + 2], center(b)[1 - i]), m.v[k], m.tol)
     ):
         return
-    for j, p in enumerate(vs):
-        for sign in (1, -1):
-            t = center(b)[1 - i]
-            a, z = vs[j - 1], vs[(j + 1) % len(vs)]
-            if dist(p, pt(i, b[i + 2 if sign > 0 else i], t)) > m.tol * 0.55:
-                continue
-            if min((p[i] - q[i]) * sign for q in (a, z)) < m.tol:
-                continue
-            if (a[1 - i] - t) * (z[1 - i] - t) >= 0:
-                continue
-            if not filled and not hits(
-                pt(i, b[i if sign > 0 else i + 2], t), m.v[k], m.tol
-            ):
-                continue
-            return i, sign, pt(i, b[i if sign > 0 else i + 2], t)
+    for i in [i, 1 - i] if max(w, h) < 1.15 * min(w, h) else [i]:
+        for j, p in enumerate(vs):
+            for sign in (1, -1):
+                t = center(b)[1 - i]
+                a, z = vs[j - 1], vs[(j + 1) % len(vs)]
+                if dist(p, pt(i, b[i + 2 if sign > 0 else i], t)) > m.tol * 0.55:
+                    continue
+                if min((p[i] - q[i]) * sign for q in (a, z)) < m.tol:
+                    continue
+                if (
+                    min(abs(a[1 - i] - t), abs(z[1 - i] - t)) < m.tol * 0.5
+                    or (a[1 - i] - t) * (z[1 - i] - t) >= 0
+                ):
+                    continue
+                if not filled and not hits(
+                    pt(i, b[i if sign > 0 else i + 2], t), m.v[k], m.tol
+                ):
+                    continue
+                return i, sign, pt(i, b[i if sign > 0 else i + 2], t)
 
 
 class Network:
@@ -62,6 +67,7 @@ class Network:
         self.ends = defaultdict(list)
         self.exits = []
         self.cache = {}
+        self.arrow_extensions = {}
         for k, p in m.s.paths.items():
             if p.get("dash"):
                 continue
@@ -73,6 +79,14 @@ class Network:
                 mark = tip(m, k)
                 if mark:
                     self.exits.append((k, *mark))
+        markers = [
+            (j, i, sign, q)
+            for j, i, sign, q in self.exits
+            if m.s.paths[j]["fill"] != "none"
+        ]
+        for k, p in m.s.paths.items():
+            if p.get("dash"):
+                continue
             if k in m.axes:
                 i, t, x, y = m.axes[k]
                 pairs = [(pt(i, x, t), pt(i, y, t))]
@@ -89,7 +103,30 @@ class Network:
                 pairs = list(zip(v, v[1:]))
             for a, b in pairs:
                 if dist(a, b) < m.span * 0.006:
-                    continue
+                    if k not in m.axes or dist(a, b) < m.tol * 3.2:
+                        continue
+                    if (
+                        p.get("layer")
+                        and p.get("strokeWidth", 0) < m.tol
+                        and "PRIM" not in p["layer"]
+                    ):
+                        continue
+                # 部分制图把直笔画到实心箭头内部，箭尖才是转弯或汇流点。
+                i = axis(a, b)
+                for j, ax, d, q in markers:
+                    if i != ax or abs(q[1 - i] - a[1 - i]) > self.e:
+                        continue
+                    u, v = (a, b) if d * (b[i] - a[i]) > 0 else (b, a)
+                    tip_at = m.box[j][i + 2 if d > 0 else i]
+                    if (
+                        d * (q[i] - u[i]) > self.e
+                        and d * (v[i] - q[i]) >= -self.e
+                        and d * (tip_at - v[i]) > self.e
+                    ):
+                        end = pt(i, tip_at, a[1 - i])
+                        self.arrow_extensions[k] = (j, d, end)
+                        a, b = (u, end) if u == a else (end, u)
+                        break
                 self.runs.append((k, a, b))
                 for x, y in [(a, b), (b, a)]:
                     self.ends[self.grid(x)].append((k, x, y))
@@ -115,6 +152,47 @@ class Network:
             if contains(b, *p, self.e)
             and any(hits(p, m.v.get(j, []), self.e) for j in ids)
         }
+
+    def enclosed(self, a, b):
+        """检查包围管轴的两端面，包括分笔绘制的接头和阀。"""
+        i = axis(a, b)
+        t = a[1 - i]
+        lo, hi = sorted([a[i], b[i]])
+        e = self.e
+        m = self.m
+        bars = [
+            k
+            for k, (j, c, x, y) in m.axes.items()
+            if j != i
+            and x < t - e
+            and y > t + e
+            and abs((x + y) * 0.5 - t) < e
+            and min(abs(c - lo), abs(c - hi)) < e
+        ]
+        pair = []
+        for x in (lo, hi):
+            ends = [k for k in bars if abs(m.axes[k][1] - x) < e]
+            if not ends:
+                return []
+            pair.append(min(ends))
+        if pair[0] == pair[1]:
+            return []
+        h = max(dimensions(m.box[k])[1 - i] for k in pair)
+        if h > min(m.span * 0.032, dist(a, b) * 2.6):
+            return []
+        pens = [
+            k
+            for k, v in m.v.items()
+            if m.box[k][i] >= lo - e * 2.2
+            and m.box[k][i + 2] <= hi + e * 2.2
+            and max(abs(t - m.box[k][q]) for q in (1 - i, 3 - i)) < h * 0.85
+        ]
+        if len(pens) > 40 or not set(pair) <= set(pens):
+            return []
+        rails = [k for k in pens if m.box[k][i + 2] - m.box[k][i] > (hi - lo) * 0.45]
+        if not rails and not any(len(m.v[k]) > 10 for k in pens):
+            return []
+        return [(sorted(pens), a, b)]
 
     def gap(self, a, b):
         m = self.m
@@ -198,7 +276,12 @@ class Network:
         t = b[1 - i]
         sign = 1 if b[i] > a[i] else -1
         for j, ax, d, q in self.exits:
-            if ax == i and d == sign and dist(b, q) < self.e:
+            if (
+                ax == i
+                and d == sign
+                and dist(b, q) < self.e
+                and k not in self.arrow_extensions
+            ):
                 yield ("end", j, (), b, [])
         for j, y in self.contact(b):
             if dist(y, a) > self.e:
@@ -223,7 +306,7 @@ class Network:
         for gap, j, x, y in sorted(nexts)[:2]:
             if gap > min(nexts)[0] + self.e:
                 break
-            cut = self.gap(b, x)
+            cut = self.gap(b, x) or self.enclosed(b, x)
             if cut:
                 yield ("line", j, y, x, cut)
             elif gap < self.m.span * 0.012:
@@ -271,6 +354,11 @@ class Network:
             ):
                 continue
             i = axis(a, end)
+            if (
+                k in self.arrow_extensions
+                and self.arrow_extensions[k][1] * (end[i] - a[i]) < 0
+            ):
+                continue
             # 主线中段仅在实接支管端点允许转弯。
             for j, x, y in self.runs:
                 if j == k or axis(x, y) == i:

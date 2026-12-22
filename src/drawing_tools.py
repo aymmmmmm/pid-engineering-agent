@@ -286,6 +286,9 @@ class Desk:
                 limits.append("缺少矢量原笔，扫描页待核")
             elif any(o.get("evidence", {}).get("topology") for o in g["objects"]):
                 limits.append("新增设备的完整管口和流向尚未验证")
+        provisional = [short(o["id"]) for o in g["objects"] if o.get("provisional")]
+        if provisional:
+            limits.append(f"未定类符号 {provisional}")
         if unexplained or free_text:
             limits.append(f"未归属{unexplained}笔、{free_text}词，含可能的图框与注释")
         if any(

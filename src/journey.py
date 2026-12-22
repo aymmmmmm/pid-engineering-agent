@@ -9,6 +9,7 @@ from field_survey import montage
 from outline_objects import entity
 from runtime import center, union
 from sheet import number
+from navigate import starts, follow
 
 
 def body_ids(o):
@@ -26,16 +27,10 @@ def observe(s, image, items, g, offered):
     photos = {}
     for k in items:
         pump = next(
-            (
-                o
-                for o in g["objects"]
-                if o["id"] == s.paths[k]["id"]
-                and o.get("sketch")
-                and o["kind"] == "pump"
-            ),
+            (o for o in g["objects"] if o["id"] == s.paths[k]["id"]),
             None,
         )
-        require(pump is not None, "先用 symbol 建立泵并保留")
+        require(pump is not None, "先保留主体，类别未定也可用 symbol")
         options, longest, limit = net.walk(body_ids(pump), pump["bbox"])
         offered[k] = len(options)
         rows = []
@@ -77,7 +72,11 @@ def observe(s, image, items, g, offered):
                     at=list(map(round, path[-1][-1])),
                 )
             )
-        info[k] = dict(paths=rows, limited=limit)
+        info[k] = dict(
+            paths=rows,
+            limited=limit,
+            ports=[r[0] for r in starts(net, body_ids(pump), pump["bbox"])],
+        )
     keys = list(photos)[:28]
     return dict(
         walks=info,
@@ -107,16 +106,41 @@ def check(m, row, t):
     if typ == "bridge":
         require(t == "bridge", f"{ids} 中间没有实体笔，确认是否跨线留白")
         return
-    require(t in {"valve", "reducer", "meter", "filter", "seal"}, "中间件类别无效")
+    if t == "bridge":
+        raise ValueError(f"{min(ids)} 有 {len(ids)} 笔实际部件，不是留白。请复查原图")
+    require(
+        t
+        in {
+            "valve",
+            "reducer",
+            "meter",
+            "filter",
+            "seal",
+            "coupling",
+            "expansion_joint",
+        },
+        "中间件类别无效",
+    )
     ds = any(diagonal(m.v[k], m.tol * 0.65) for k in ids)
+    rails = sum(k in m.axes for k in ids)
+    if not ds and rails >= 3 and len(ids) == rails:
+        require(
+            t == "coupling",
+            f"{min(ids)} 由 {rails} 条平行及垂直直笔构成，核对接头 coupling",
+        )
     if t in ("valve", "reducer"):
-        require(ds, f"{min(ids)} 无明显斜笔，复查仪表、密封和过滤器")
+        require(ds, f"{min(ids)} 无明显斜笔，复查仪表、密封、接头和过滤器")
     if t in ("seal", "meter"):
         require(
             not ds or any(len(m.v[k]) > 10 for k in ids),
             f"{min(ids)} 存在明显斜边，复查管件",
         )
-    if t == "seal":
+    if t == "coupling":
+        require(
+            len(ids) >= 3 and not ds and sum(k in m.axes for k in ids) >= 3,
+            f"{min(ids)} 缺少接头的平行端面和连接直笔",
+        )
+    if t in ("seal", "expansion_joint"):
         require(
             any(len(m.v[k]) > 10 for k in ids),
             f"{min(ids)} 未见密封内部的弧线或波纹，复查邻近仪表及介质标注",
@@ -137,20 +161,38 @@ def check(m, row, t):
 
 def assemble(s, spec):
     m = ink(s)
-    pump = make(m, dict(spec, type="pump"))
-    options, _, _ = network(m).walk(body_ids(pump), pump["bbox"])
-    choice = spec["choice"]
-    require(
-        type(choice) == int and 0 <= choice < len(options), "未走到箭头或路线序号不正确"
-    )
-    path = options[choice]
+    kind = spec.get("type", "pump")
+    require(kind in ("pump", "tank"), "未确认输送起点")
+    pump = make(m, dict(spec, type=kind))
+    net = network(m)
+    if "trail" in spec:
+        path, _ = follow(net, spec["trail"])
+        require(path[-1][0] == "end", "路线尚未到达出口")
+        require(
+            (spec["trail"][0], path[0][2])
+            in [(k, p) for k, p, q in starts(net, body_ids(pump), pump["bbox"])],
+            "首段必须接触所选主体的管口",
+        )
+    else:
+        options, _, _ = net.walk(body_ids(pump), pump["bbox"])
+        choice = spec["choice"]
+        require(
+            type(choice) == int and 0 <= choice < len(options),
+            "未走到箭头或路线序号不正确",
+        )
+        path = options[choice]
     types = spec["types"]
     require(
         isinstance(types, list) and len(types) == len(spans(path)),
         f"只填 {len(spans(path))} 个中间判读，按 stops 顺序，排除起终点",
     )
-    for row, t in zip(spans(path), types):
-        check(m, row, t)
+    problems = []
+    for index, (row, t) in enumerate(zip(spans(path), types), 1):
+        try:
+            check(m, row, t)
+        except ValueError as ex:
+            problems.append(f"第{index}处 {ex}")
+    require(not problems, "。".join(problems))
     labels = iter(types)
     objects = [pump]
     edges = []
@@ -210,9 +252,17 @@ def assemble(s, spec):
         ),
         "主体与管线重复使用原笔",
     )
+    arrows = {
+        str(z): [net.arrow_extensions[z][0]]
+        for typ, z, a, b in path
+        if typ == "line"
+        and z in net.arrow_extensions
+        and dist(b, net.arrow_extensions[z][2]) < net.e
+    }
+    arrows.setdefault(str(previous), []).append(path[-1][1])
     pump.update(
         connection=spec,
-        arrows={str(previous): [path[-1][1]]},
+        arrows=arrows,
         approvedOrder=[o["id"] for o in objects],
         assumptions=gaps,
         directionBasis="outlet",
@@ -220,22 +270,35 @@ def assemble(s, spec):
     return objects, edges
 
 
-def apply(s, g, op, offered):
+def apply(s, g, op, offered, read_paths=()):
     from mapped_route import install
 
     k = op["item"]
-    require(k in offered and offered[k], "先对已保存泵使用 explore，查明通至箭头的走法")
+    if "trail" in op:
+        require(
+            isinstance(op["trail"], list) and tuple(op["trail"]) in read_paths,
+            "先用 navigate 沿所选管笔和分支走到出口",
+        )
+    else:
+        require(
+            k in offered and offered[k],
+            "先 explore 查看出口，或用 navigate 从 ports 继续调查",
+        )
     pump = next(
         (o for o in g["objects"] if o["id"] == s.paths[k]["id"] and o.get("sketch")),
         None,
     )
-    require(pump and not pump["ports"], "需要未接管泵体")
+    require(
+        pump and not pump["ports"] and pump["kind"] in ("pump", "tank"),
+        "走法可先调查。保留输送路线前请核实起点类型为泵或罐",
+    )
     spec = dict(
         kind="journey",
         item=k,
         pens=body_ids(pump),
         tag=pump["tag"],
-        choice=op["choice"],
+        type=pump["kind"],
+        **({"trail": op["trail"]} if "trail" in op else {"choice": op["choice"]}),
         types=op["types"],
     )
     added, edges = assemble(s, spec)
