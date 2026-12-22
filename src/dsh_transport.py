@@ -318,6 +318,21 @@ class Gateway:
                 payload["messages"][-1]["content"] += (
                     " 顶部是原管触及的局部，先看 closeups 蓝框本身，不把框外仪表算入。若发现未建主体直接 identify。若已核实泵出口与阀或完整出入口，试装 branch 或 route。只选已建对象的 E 编号。"
                 )
+            if history and "mcp__pid__draft" in tools and not pending:
+                observed = history[-1]
+                data = observed["result"]
+                if observed["tool"] == "process_walk" and "root" in data:
+                    if data["junction"]:
+                        hint = "到分支先用 take_branch 在本起点选择主管原笔和方向。用实见接续框编号，不能把主管当出口。"
+                    elif not data["exits"]:
+                        hint = "尚未通到出口。如能核实泵，请立即 draft 用 kind=equip 补齐已见管口和位号。只需 root、parts 全部整数和 tag。不要填 exit，不要用 build 重建已占用泵壳。"
+                    else:
+                        hint = "逐项核对真实主体后用 discharge 试接到出口。"
+                    payload["messages"][-1]["content"] += " " + hint
+                if observed["tool"] == "take_branch" and data.get("exits"):
+                    payload["messages"][-1]["content"] += (
+                        " 核实沿途类别后立即试装 discharge，exit 用接续框整数。其他起点也要分别核查。"
+                    )
             if history and "mcp__pid__walk_line" in tools and not pending:
                 recent = next(
                     (

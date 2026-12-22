@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "take_branch": "选择主管方向并核对端点",
+    "process_walk": "核实泵口、原管和沿线中断",
     "field_scan": "对照同页原图符号和外接线",
     "walk_line": "沿原笔查看端点与分支",
     "part_map": "核对闭合轮廓、接点和位号",

@@ -33,6 +33,8 @@ def retained_edits(history):
             "try_measured",
             "part_map",
             "field_scan",
+            "take_branch",
+            "process_walk",
             "walk_line",
         ) or (tool == "zoom" and not args.get("raw")):
             prior.add(tool)
@@ -59,11 +61,21 @@ def retained_edits(history):
                     "revise",
                     "route",
                     "branch",
+                    "equip",
+                    "discharge",
                 ):
                     continue
                 pens = (
                     set(ids(str(op["pens"])))
-                    if op["kind"] not in ("identify", "revise", "route", "branch")
+                    if op["kind"]
+                    not in (
+                        "identify",
+                        "revise",
+                        "route",
+                        "branch",
+                        "equip",
+                        "discharge",
+                    )
                     else set()
                 )
                 if op["kind"] == "build":

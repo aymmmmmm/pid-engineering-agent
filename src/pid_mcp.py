@@ -32,6 +32,8 @@ from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "take_branch",
+    "process_walk",
     "field_scan",
     "walk_line",
     "raw_outlines",
@@ -78,6 +80,7 @@ class Workspace:
         self.failed_builds = set()
         self.observed = set()
         self.walked = set()
+        self.explored = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -108,7 +111,11 @@ class Workspace:
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
-                if op["kind"] == "revise":
+                if op["kind"] in ("discharge", "equip"):
+                    from process_walk import apply
+
+                    stage = apply(self.s, stage, op, self.explored)
+                elif op["kind"] == "revise":
                     from field_survey import revise
 
                     stage = rebuild_all(
@@ -196,6 +203,8 @@ class Workspace:
             except (ValueError, KeyError, TypeError, IndexError) as e:
                 results.append("拒绝 " + str(e))
                 if isinstance(op, dict) and op.get("kind") in (
+                    "equip",
+                    "discharge",
                     "identify",
                     "revise",
                     "route",
@@ -267,6 +276,22 @@ class Workspace:
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name == "take_branch":
+            from process_walk import branch
+
+            return branch(
+                self.s,
+                self.image,
+                args["root"],
+                args["pen"],
+                args["side"],
+                self.explored,
+            )
+        if name == "process_walk":
+            from process_walk import inspect
+
+            require(self.s.raw.get("adaptive", {}).get("fieldSurvey"), "需要拓扑原笔")
+            return inspect(self.s, self.image, args["root"], self.explored)
         if name in ("field_scan", "walk_line"):
             from field_survey import catalogue, walk, montage
 
@@ -646,6 +671,16 @@ def serve(root):
             if picture
             else dump(value)
         )
+
+    @server.tool()
+    def take_branch(root: int, pen: int, side: str, why: str):
+        """到 junction 后自行选主管原笔 pen，按原图判读方向 side 为 left/right/up/down，查看实际端点和 exits 接续框。"""
+        return invoke("take_branch", locals())
+
+    @server.tool()
+    def process_walk(root: int, why: str):
+        """root=0 看接管和泵壳原笔。指定起点整数查看实管、箭头、沿线中断原图与接续框。由你独立决定沿线类别、出口和是否试装。"""
+        return invoke("process_walk", locals())
 
     @server.tool()
     def field_scan(rect: list[float], why: str, offset: int = 0):

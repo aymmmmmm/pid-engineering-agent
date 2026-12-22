@@ -35,6 +35,10 @@ def split_at_faces(lines, main, faces, eps):
 
 def active_lines(sheet, objects):
     lines = sheet.lines
+    if any(o.get("discharge") or o.get("equipped") for o in objects):
+        from process_walk import verified_lines
+
+        lines = lines + verified_lines(sheet, objects, lines)
     for o in objects:
         if o.get("fieldRoute"):
             from field_survey import route

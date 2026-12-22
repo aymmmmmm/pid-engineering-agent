@@ -129,7 +129,39 @@ def islands(s, shapes, eps):
     yield from grouped.values()
 
 
+def stacked(s, box):
+    """只配对同一表体内上下排列的 SHX 字母与编号。"""
+    inside = [
+        q
+        for q in s.raw.get("texts", [])
+        if q.get("source") == "AutoCAD SHX" and contains(box, *center(q["bbox"]))
+    ]
+    if len(inside) == 1 and inside[0]["text"] == "M":
+        yield dict(
+            text="M", words=[], bbox=inside[0]["bbox"], annotations=[inside[0]["id"]]
+        )
+    if len(inside) != 2:
+        return
+    a, b = sorted(inside, key=lambda q: center(q["bbox"])[1])
+    x, y = center(a["bbox"])
+    u, v = center(b["bbox"])
+    w, h = dimensions(box)
+    if abs(x - u) > 0.18 * w or v - y < 0.18 * h:
+        return
+    if re.fullmatch("[A-Z]{1,6}", a["text"]) and re.fullmatch(
+        r"[0-9]{2,6}[A-Z]?", b["text"]
+    ):
+        yield dict(
+            text=a["text"] + "-" + b["text"],
+            words=[],
+            bbox=union([a["bbox"], b["bbox"]]),
+            annotations=[a["id"], b["id"]],
+            rows=[a["bbox"], b["bbox"]],
+        )
+
+
 def phrases(s, box):
+    yield from stacked(s, box)
     words = list(s.words.values()) or s.raw["adaptive"].get("words", [])
     w, h = dimensions(box)
     nearby = [
@@ -267,8 +299,9 @@ def catalogue(s, box, used, offset):
     return dict(total=len(rows), items=shown)
 
 
-def montage(image, s, keys):
-    symbols, _ = atlas(s)
+def montage(image, s, keys, symbols=None):
+    if symbols is None:
+        symbols, _ = atlas(s)
     canvas = Image.new("RGB", (1280, ((len(keys) + 3) // 4) * 198), "#f1f4f8")
     draw = ImageDraw.Draw(canvas)
     font = ImageFont.truetype(
@@ -424,6 +457,30 @@ def identify(s, g, op, observed):
             )
             require(max(dimensions(box)) < max(s.box) * 0.05, "轮廓过大，请拆分附属件")
             require(row["closed"] or len(pens) > 1, "不完整的在线主体")
+            from process_walk import form
+
+            a, b = [q for _, q in ends]
+            axis = int(abs(a[1] - b[1]) > abs(a[0] - b[0]))
+            for k in pens:
+                v = boundary(s.paths[k])
+                if len(pens) == 1:
+                    require(len(set(v)) != 3, "孤立三角形不能作为在线主体，先查箭头")
+                known = form(v, axis, max(s.box) / 6000) if v and len(v) <= 6 else None
+                require(not known or known == kind, "端面宽度与斜边不符合所选类别")
+            require(
+                not any(
+                    o["kind"] in ("meter", "valve", "reducer")
+                    and (
+                        set(tuple(p["point"]) for p in o["ports"]) == {a, b}
+                        or all(
+                            abs(x - y) < max(s.box) / 6500
+                            for x, y in zip(box, o["bbox"])
+                        )
+                    )
+                    for o in g["objects"]
+                ),
+                "同一端面已有对象，不能将重描笔另建实体",
+            )
         for i, q in ends:
             ports.append(dict(source=s.paths[i]["id"], point=list(q)))
         check_media(s, pens, ports)
@@ -443,6 +500,11 @@ def identify(s, g, op, observed):
     )
     if role:
         proof["boundaryWords"] = labels
+    if tag and "rows" in selected[0]:
+        q = selected[0]
+        proof["labels"] = [
+            dict(q, bbox=b, field=f) for b, f in zip(q["rows"], ("letters", "digits"))
+        ]
     o = entity(s.paths[key], kind, tag, **proof)
     o.update(
         paths=[s.paths[i]["id"] for i in pens],

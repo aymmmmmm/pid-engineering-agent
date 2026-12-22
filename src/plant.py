@@ -55,13 +55,17 @@ def rebuild(s, objects):
                     process=False,
                 )
             )
-    # 共同支管可达不代表有向输送。只从入口或储罐出发，在储罐或出口结束。
+    # 共同支管可达不代表有向输送。可从入口、储罐或已核实的泵排出口出发，在储罐或出口结束。
     delivery = []
     for route in routes:
         first, last = map(items.get, (route["order"][0], route["order"][-1]))
         if (
             route["directed"]
-            and (first.get("role") == "in" or first["kind"] == "tank")
+            and (
+                first.get("role") == "in"
+                or first["kind"] == "tank"
+                or (first["kind"] == "pump" and first.get("discharge"))
+            )
             and (last.get("role") == "out" or last["kind"] == "tank")
         ):
             # 回流可以进入工艺关系，但重复经过同一接点的走法不再算作另一条输送路线。
