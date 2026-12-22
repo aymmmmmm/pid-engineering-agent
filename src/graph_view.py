@@ -41,6 +41,15 @@ def commands(s, g, box, draft=None):
                 color if p["fill"] != "none" else "none",
             )
 
+    from pipe_runs import records
+
+    for run in records(s, g):
+        for e in run["segments"]:
+            x, y = e["a"]
+            u, v = e["b"]
+            path(f"M{x} {y} L{u} {v}", "#8c5ba3", 1.5)
+        for x, y in run["branches"]:
+            html.append(f'<circle cx="{x}" cy="{y}" r="2.4" fill="#8c5ba3"/>')
     inferred = {e["id"] for e in getattr(s, "lines", []) if e.get("interpretation")}
     for e in g["links"]:
         if inferred.isdisjoint(e["paths"]):

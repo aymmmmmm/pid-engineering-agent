@@ -155,6 +155,15 @@ def analyze(sheet):
                 result.pop("networkReview", None)
                 result["network"] = traced
                 sheet.lines = traced["lines"]
+        if raw.get("composite") and not result.get("network"):
+            if not any(p.get("layer") for p in sheet.paths.values()):
+                from pipe_runs import trace as trace_runs
+
+                result["pipeRuns"] = trace_runs(sheet)
+            from composite import automatic as compound
+
+            tags = {o["tag"] for o in result["bodies"]}
+            result["bodies"].extend(o for o in compound(sheet) if o["tag"] not in tags)
     return result
 
 
@@ -213,7 +222,7 @@ def merge(s, g, attempts):
     return g["objects"] + [
         dict(
             o,
-            ports=ports[k],
+            ports=ports[k] or o.get("ports", []),
             evidence=dict(
                 o["evidence"],
                 topology="directed"

@@ -96,8 +96,20 @@ def extract(pdf, page, out, ocr=False, topology=False):
     if topology:
         raw["adaptive"]["topology"] = True
         raw["adaptive"]["assemblies"] = True
+        raw["adaptive"]["composite"] = True
         if ocr and raw["paths"] and not any(p.get("layer") for p in raw["paths"]):
-            from outline_text import read_regions
+            from outline_text import read_regions, read_pass
+            from label_runs import glyph_regions, arc_regions, split_circles
+
+            mates = {a["id"]: b["id"] for a, b in split_circles(raw)}
+            arcs = read_pass(pdf, page, raw, False, arc_regions(raw))
+            for q in arcs:
+                if q["field"] == "code":
+                    q["mate"] = mates[q["path"]]
+            raw["adaptive"]["arcText"] = arcs
+            raw["adaptive"]["labelRuns"] = read_pass(
+                pdf, page, raw, False, glyph_regions(raw)
+            )
 
             raw["adaptive"]["localText"] = read_regions(pdf, page, raw)
     save(out / "raw-paths.json", raw)

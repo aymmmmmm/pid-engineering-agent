@@ -95,10 +95,14 @@ def attachments(g):
 
 def network(s, g):
     objects = by_id(g)
+    from pipe_runs import records
+
+    runs = records(s, g)
     faces = s.ports(g)
     tips = getattr(s, "recognition", {}).get("network", {}).get("openTips")
     return dict(
         **({"openPipeTips": [list(q) for q in tips]} if tips and g["links"] else {}),
+        **({"unconfirmedPipeRuns": runs} if runs else {}),
         **attachments(g),
         routes=paths(g),
         openEnds=gaps(g),

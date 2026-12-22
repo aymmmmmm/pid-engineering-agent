@@ -70,6 +70,7 @@ class Workspace:
         self.history = []
         self.views = {}
         self.seen = set()
+        self.failed_creations = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -101,7 +102,18 @@ class Workspace:
                 if op["kind"] == "create":
                     from outline_objects import create
 
-                    obj = create(self.s, stage, op, self.seen, occupied(stage))
+                    key = (str(op.get("type")), str(op.get("pens")), str(op.get("tag")))
+                    if self.s.raw.get("adaptive", {}).get("composite"):
+                        require(
+                            key not in self.failed_creations,
+                            "此组合已拒绝，请核对缺少的部件或改选原笔",
+                        )
+                    try:
+                        obj = create(self.s, stage, op, self.seen, occupied(stage))
+                    except ValueError as exc:
+                        if "占用" not in str(exc) and "重复位号" not in str(exc):
+                            self.failed_creations.add(key)
+                        raise
                     stage = rebuild_all(self.s, stage["objects"] + [obj])
                 elif op["kind"] in ("motor", "tap", "splice"):
                     stage = assemble_branch(self.s, stage, op, self.seen)
@@ -317,9 +329,22 @@ class Workspace:
             self.choices = {}
             return result, None
         if name == "trace":
+            require(args.get("target", "*") == "*", "单个对象请用 trace_pipeline")
             require(not d.draft, "请先处理草稿")
             trace = d.decide(dict(tool="trace", why=args["why"]))
             result = dict(trace=trace, ports=self.s.ports(d.g), audit=d.audit())
+            from pipe_runs import records
+
+            runs = records(self.s, d.g)
+            if runs:
+                result["undirectedRuns"] = [
+                    dict(
+                        tips=r["tips"],
+                        branches=r["branches"],
+                        pens=list(dict.fromkeys(e["pen"] for e in r["segments"])),
+                    )
+                    for r in runs[:25]
+                ]
             if self.strict:
                 proof = evidence(self.s, d.g, self.zones)
                 result.update(
@@ -518,7 +543,7 @@ def serve(root):
 
     @server.tool()
     def raw_outlines(rect: list[float], why: str, linear_only: bool = False):
-        """按全页百分比查未占用的大轮廓原笔，pens 为笔号对应的 PDF 左上右下坐标、顶点数及可用的图层。linear_only=true 只看四个以上顶点的折线。texts 为独立的文字框坐标和各次读数。"""
+        """按全页百分比查未占用的大轮廓原笔，pens 为笔号对应的 PDF 左上右下坐标、顶点数及可用的图层。组合建图时不要开启 linear_only。Ⅱ 表示一笔两条竖线，□ 为矩形，折为折线，— 为短横线，○ 为曲线轮廓。texts 为独立的文字框坐标和各次读数。"""
         return invoke("raw_outlines", locals())
 
     @server.tool()
@@ -543,7 +568,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """按原笔自主试改。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """按原笔自主试改。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()
@@ -552,8 +577,8 @@ def serve(root):
         return invoke("decide", locals())
 
     @server.tool()
-    def trace(why: str):
-        """重新追踪正式图的介质路线、实际端口、折点和未决项。只传 why，不接受 target。"""
+    def trace(why: str, target: str = "*"):
+        """重新追踪正式图的介质路线、实际端口、折点和未决项。紫色为无图层原笔独立追踪的待核管段，未确认流向，不能计入输送路线。target 仅接受 *，表示全图。"""
         return invoke("trace", locals())
 
     @server.tool()

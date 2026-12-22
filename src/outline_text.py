@@ -107,13 +107,13 @@ def read_regions(pdf, page, raw):
     return primary
 
 
-def read_pass(pdf, page, raw, wide):
+def read_pass(pdf, page, raw, wide, extra=None):
     import pymupdf
     from adaptive_input import words
 
     from itertools import islice
 
-    boxes = list(islice(regions(raw, wide), 500))
+    boxes = list(islice(extra if extra is not None else regions(raw, wide), 500))
     if not boxes:
         return []
     evidence = [dict(path=k, field=f, bbox=b, reads=[]) for k, f, b in boxes]
@@ -146,7 +146,12 @@ def read_pass(pdf, page, raw, wide):
                         "--psm",
                         "6",
                         "-c",
-                        "tessedit_char_whitelist=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-",
+                        "tessedit_char_whitelist=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-"
+                        + (
+                            "abcdefghijklmnopqrstuvwxyz"
+                            if any(b[1] == "number" for b in batch)
+                            else ""
+                        ),
                         "tsv",
                     ],
                     cwd=tmp,

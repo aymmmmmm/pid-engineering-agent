@@ -245,6 +245,50 @@ def ungrouped(s, box, used):
                 t["text"],
             )
         )
+    if s.raw.get("adaptive", {}).get("composite"):
+        from composite import column, rectangle
+
+        scale = max(s.box) / 1200
+        for k, p in s.paths.items():
+            b = p["bbox"]
+            w, h = dimensions(b)
+            if (
+                k in used
+                or p["fill"] != "none"
+                or p["dash"]
+                or not inside(box, center(b))
+                or max(w, h) < 4 * scale
+            ):
+                continue
+            shape = None
+            if column(p):
+                shape = "Ⅱ"
+            elif rectangle(p) and min(w, h) > scale:
+                shape = "□"
+            elif p["commands"].count("C") == 4 and abs(w - h) < 0.1 * w:
+                shape = "○"
+            elif len(segment(p)) >= 10 and h < 0.8 * w and w > 9 * scale:
+                shape = "弧"
+            elif len(segment(p)) == 4 and min(w, h) > 2 * scale:
+                shape = "折"
+            elif len(segment(p)) == 2 and h < scale * 0.1 and w < 12 * scale:
+                shape = "—"
+            if shape:
+                pens[str(k)] = coords(b) + [len(segment(p)), shape]
+        for q in s.raw["adaptive"].get("arcText", []):
+            if inside(box, center(q["bbox"])) and vote(q):
+                texts.append(coords(q["bbox"]) + [vote(q)])
+        for q in s.raw["adaptive"].get("labelRuns", []):
+            if inside(box, center(q["bbox"])) and re.fullmatch(
+                r"[A-Z]+-?\d+[A-Z]?", vote(q)
+            ):
+                texts.append(coords(q["bbox"]) + [vote(q)])
+        texts.extend(
+            coords(t["bbox"]) + [t["text"]]
+            for t in s.words.values()
+            if inside(box, center(t["bbox"]))
+            and re.fullmatch(r"\d+[A-Z]+-?\d+[A-Z]?", t["text"])
+        )
     return dict(pens=pens, texts=texts, box=box)
 
 
@@ -254,7 +298,10 @@ def create(s, g, op, seen, used):
     # 已保存的单笔会话按当时的工具约束重放。
     if not multi and not re.fullmatch("[0-9]{1,7}", spec):
         raise ValueError("需要单个轮廓笔号")
-    if not re.fullmatch(r"[0-9]{1,7}(,[0-9]{1,7})?", spec):
+    composite = s.raw.get("adaptive", {}).get("composite")
+    if composite and not re.fullmatch(r"[0-9]{1,7}(,[0-9]{1,7}){0,15}", spec):
+        raise ValueError("请逐一列出 1 至 16 个原笔号，用英文逗号分隔")
+    if not composite and not re.fullmatch(r"[0-9]{1,7}(,[0-9]{1,7})?", spec):
         raise ValueError("需要单个轮廓笔号或独立的泵筒、泵头两笔")
     keys = list(map(int, spec.split(",")))
     if len(set(keys)) != len(keys) or not set(keys) <= seen or used.intersection(keys):
@@ -265,14 +312,36 @@ def create(s, g, op, seen, used):
     kind = op["type"]
     if kind not in ("pump", "tank", "meter", "instrument"):
         raise ValueError("类型不支持")
-    if len(keys) == 2:
+    obj = None
+    if len(keys) > 2:
+        from composite import compose
+
+        if kind != "pump":
+            raise ValueError("多段组合仅支持泵")
+        obj = compose(s, [s.paths[i] for i in keys])
+    elif composite and kind == "instrument" and len(keys) == 2:
+        from composite import arc_instrument
+
+        fields = {
+            (q["path"], q["field"]): q for q in s.raw["adaptive"].get("arcText", [])
+        }
+        obj = arc_instrument([s.paths[i] for i in keys], fields)
+    elif len(keys) == 2:
         from native_assembly import casing, runs
 
         if kind != "pump":
             raise ValueError("两笔组合只支持立式泵")
         obj = casing(s, s.paths[k], s.paths[keys[1]], list(runs(s)))
+        if composite and not obj:
+            from composite import compose
+
+            obj = compose(s, [s.paths[i] for i in keys])
     else:
         obj = body(s, s.paths[k], kind)
+        if composite and not obj and kind == "instrument":
+            from composite import instrument
+
+            obj = instrument(s, s.paths[k])
         if multi and not obj and kind == "tank" and getattr(s, "words", {}):
             from native_assembly import reservoir
 

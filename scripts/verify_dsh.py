@@ -104,6 +104,12 @@ def verify(root):
                         or (k == "offset" and v == 0)
                         or (record["tool"] == "zoom" and k == "raw" and v is True)
                         or (
+                            record["tool"] == "raw_outlines"
+                            and k == "linear_only"
+                            and v is False
+                        )
+                        or (record["tool"] == "trace" and k == "target" and v == "*")
+                        or (
                             record["tool"] == "survey" and k == "min_length" and v == 12
                         )
                         for k, v in record["args"].items()
