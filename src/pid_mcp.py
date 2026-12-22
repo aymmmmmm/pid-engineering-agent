@@ -165,6 +165,8 @@ class Workspace:
 
             d.decide(dict(tool="zoom", **args))
             data = ungrouped(self.s, d.box, occupied(d.current))
+            if args.get("linear_only"):
+                data["pens"] = {k: v for k, v in data["pens"].items() if v[4] >= 4}
             self.seen.update(map(int, data["pens"]))
             return data, self.render(d.box)
         if name == "audit_labels":
@@ -515,8 +517,8 @@ def serve(root):
         return invoke("inspect", locals())
 
     @server.tool()
-    def raw_outlines(rect: list[float], why: str):
-        """按全页百分比查未占用的大轮廓原笔，pens 为笔号对应的 PDF 左上右下坐标和顶点数。texts 为独立的文字框坐标和各次读数。"""
+    def raw_outlines(rect: list[float], why: str, linear_only: bool = False):
+        """按全页百分比查未占用的大轮廓原笔，pens 为笔号对应的 PDF 左上右下坐标、顶点数及可用的图层。linear_only=true 只看四个以上顶点的折线。texts 为独立的文字框坐标和各次读数。"""
         return invoke("raw_outlines", locals())
 
     @server.tool()
@@ -541,7 +543,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """按原笔自主试改。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """按原笔自主试改。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

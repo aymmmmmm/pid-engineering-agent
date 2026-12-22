@@ -26,6 +26,7 @@ def category(text):
 class Symbols(Primitives):
     def __init__(self, s):
         super().__init__(s)
+        self.assemblies = s.raw["adaptive"].get("assemblies", False)
         self.labels = defaultdict(list)
         for w in s.words.values():
             if kind := category(w["text"]):
@@ -406,6 +407,22 @@ class Symbols(Primitives):
                 if len(caps) == 2 and (
                     label := self.nearby(dict(bbox=union([b, a])), "pump", 1.55)
                 ):
+                    if self.assemblies:
+                        shell = union(v["bbox"] for v in [p, q, *caps])
+                        x, y = center(label["bbox"])
+                        # 端盖包围的位号框不具备泵壳证据。
+                        if any(
+                            re.search(
+                                r"ANNO|TEXT|TAG|LABEL", v.get("layer") or "", re.I
+                            )
+                            for v in [p, q, *caps]
+                        ) or (
+                            shell[0] <= x <= shell[2]
+                            and shell[1] <= y <= shell[3]
+                            and dimensions(shell)[1]
+                            < 2.3 * dimensions(label["bbox"])[1]
+                        ):
+                            continue
                     self.add(
                         "pump",
                         "horizontalCasing",

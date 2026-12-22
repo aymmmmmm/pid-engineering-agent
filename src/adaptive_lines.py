@@ -124,7 +124,25 @@ def analyze(sheet):
         from pipe_network import extend
 
         extend(sheet, result, lines, symbols.eps)
-        if "localText" in raw and not bodies and not result.get("network"):
+        if raw.get("assemblies") and sheet.words and not result.get("network"):
+            from native_assembly import detect
+            from header_network import trace
+
+            selected, runs = detect(sheet)
+            if selected:
+                claimed = {p for o in selected for p in o["paths"]}
+                tags = {o["tag"] for o in selected}
+                result["bodies"] = [
+                    o
+                    for o in bodies
+                    if claimed.isdisjoint(o["paths"]) and o.get("tag") not in tags
+                ] + selected
+                traced = trace(sheet, selected, runs)
+                if traced:
+                    result.pop("networkReview", None)
+                    result["network"] = traced
+                    sheet.lines = traced["lines"]
+        if "localText" in raw and not result["bodies"] and not result.get("network"):
             from outline_objects import automatic
             from unlayered import network
 

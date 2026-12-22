@@ -224,19 +224,64 @@ def ungrouped(s, box, used):
         and inside(box, center(r["bbox"]))
         and any(r["reads"])
     ]
+    if s.raw.get("adaptive", {}).get("assemblies") and s.words:
+        for k, p in s.paths.items():
+            b = p["bbox"]
+            if (
+                k in used
+                or p["fill"] != "none"
+                or not inside(box, center(b))
+                or min(dimensions(b)) < max(s.box) * 0.004
+            ):
+                continue
+            if p["commands"].count("L") >= 3 or p["commands"].count("C") >= 2:
+                pens[str(k)] = coords(b) + [len(segment(p)), p.get("layer") or ""]
+        texts.extend(
+            coords(t["bbox"]) + [t["text"]]
+            for t in s.words.values()
+            if inside(box, center(t["bbox"]))
+            and re.fullmatch(
+                r"(?:P|PMP|PU|T|TK|TNK)-?\d+[A-Z]?|RESERVOIR|TANK|PUMP|\(FUTURE\)",
+                t["text"],
+            )
+        )
     return dict(pens=pens, texts=texts, box=box)
 
 
 def create(s, g, op, seen, used):
-    if not re.fullmatch("[0-9]{1,7}", str(op["pens"])):
+    spec = str(op["pens"])
+    multi = s.raw.get("adaptive", {}).get("assemblies", False)
+    # 已保存的单笔会话按当时的工具约束重放。
+    if not multi and not re.fullmatch("[0-9]{1,7}", spec):
         raise ValueError("需要单个轮廓笔号")
-    k = int(op["pens"])
-    if k not in seen or k in used:
-        raise ValueError("需要已查看且未占用的一笔")
+    if not re.fullmatch(r"[0-9]{1,7}(,[0-9]{1,7})?", spec):
+        raise ValueError("需要单个轮廓笔号或独立的泵筒、泵头两笔")
+    keys = list(map(int, spec.split(",")))
+    if len(set(keys)) != len(keys) or not set(keys) <= seen or used.intersection(keys):
+        if not multi:
+            raise ValueError("需要已查看且未占用的一笔")
+        raise ValueError("需要已查看且未占用的不同原笔")
+    k = keys[0]
     kind = op["type"]
     if kind not in ("pump", "tank", "meter", "instrument"):
         raise ValueError("类型不支持")
-    obj = body(s, s.paths[k], kind)
+    if len(keys) == 2:
+        from native_assembly import casing, runs
+
+        if kind != "pump":
+            raise ValueError("两笔组合只支持立式泵")
+        obj = casing(s, s.paths[k], s.paths[keys[1]], list(runs(s)))
+    else:
+        obj = body(s, s.paths[k], kind)
+        if multi and not obj and kind == "tank" and getattr(s, "words", {}):
+            from native_assembly import reservoir
+
+            obj = reservoir(s, s.paths[k])
+    if obj and len(keys) == 2:
+        from sheet import number
+
+        if any(number(pid) in used for pid in obj["paths"]):
+            raise ValueError("附属轮廓已占用")
     if not obj:
         raise ValueError("轮廓或文字证据不足")
     if op.get("tag") and op["tag"] != obj["tag"]:

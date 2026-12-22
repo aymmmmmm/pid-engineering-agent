@@ -96,7 +96,9 @@ def attachments(g):
 def network(s, g):
     objects = by_id(g)
     faces = s.ports(g)
+    tips = getattr(s, "recognition", {}).get("network", {}).get("openTips")
     return dict(
+        **({"openPipeTips": [list(q) for q in tips]} if tips and g["links"] else {}),
         **attachments(g),
         routes=paths(g),
         openEnds=gaps(g),
@@ -125,6 +127,11 @@ def engineering_index(s, g):
                 bbox=o["bbox"],
                 pens=list(map(number, o["paths"])),
                 ports=o["ports"],
+                **(
+                    {"future": o["evidence"]["future"]}
+                    if "future" in o.get("evidence", {})
+                    else {}
+                ),
             )
             for k, o in objects.items()
         },

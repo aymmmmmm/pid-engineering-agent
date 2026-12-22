@@ -104,6 +104,17 @@ def commands(s, g, box, draft=None):
         for p in o.get("ports", []):
             x, y = p["point"]
             html.append(f'<circle cx="{x}" cy="{y}" r="2.1" fill="#df6100"/>')
+    net = getattr(s, "recognition", {}).get("network", {})
+    if g["links"] and net.get("openTips"):
+        for e in net["lines"]:
+            if e["a"] in net["openTips"] or e["b"] in net["openTips"]:
+                x, y = e["a"]
+                u, v = e["b"]
+                path(f"M{x} {y} L{u} {v}", "#058156", 2.1)
+        for x, y in net["openTips"]:
+            html.append(
+                f'<circle cx="{x}" cy="{y}" r="3" fill="white" stroke="#b74916" stroke-width="1.6"/>'
+            )
     if draft:
         for k in draft.get("body", []) + draft.get("lines", []):
             pen(k, "#da4c09")
