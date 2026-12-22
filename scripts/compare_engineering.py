@@ -32,6 +32,8 @@ def retained_edits(history):
             "inspect",
             "try_measured",
             "part_map",
+            "field_scan",
+            "walk_line",
         ) or (tool == "zoom" and not args.get("raw")):
             prior.add(tool)
         if not isinstance(result, dict) or "rejected" in result:
@@ -53,9 +55,17 @@ def retained_edits(history):
                     "splice",
                     "create",
                     "build",
+                    "identify",
+                    "revise",
+                    "route",
+                    "branch",
                 ):
                     continue
-                pens = set(ids(str(op["pens"])))
+                pens = (
+                    set(ids(str(op["pens"])))
+                    if op["kind"] not in ("identify", "revise", "route", "branch")
+                    else set()
+                )
                 if op["kind"] == "build":
                     for group in op.get("parts", {}).values():
                         pens.update(ids(str(group)))
@@ -64,7 +74,7 @@ def retained_edits(history):
                     dict(
                         step=step,
                         operation=op,
-                        readAsRaw=set(pens) <= raw,
+                        readAsRaw=bool(pens) and set(pens) <= raw,
                         priorHints=sorted(prior),
                     )
                 )

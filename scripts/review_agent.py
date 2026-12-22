@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "field_scan": "对照同页原图符号和外接线",
+    "walk_line": "沿原笔查看端点与分支",
     "part_map": "核对闭合轮廓、接点和位号",
     "read_area": "查阅局部原笔与已接管段",
     "audit_labels": "核对同文标注归属",

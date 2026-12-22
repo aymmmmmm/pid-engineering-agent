@@ -199,7 +199,7 @@ def repeated_call(history):
     ):
         return "mcp__pid__draft"
     if (
-        name not in {"zoom", "survey", "inspect", "revisit"}
+        name not in {"zoom", "survey", "inspect", "revisit", "field_scan", "walk_line"}
         or prev["tool"] != name
         or prev["version"] != last["version"]
     ):
@@ -207,16 +207,16 @@ def repeated_call(history):
 
     # 翻页时参数不同，连续读完整个密集分区仍可能挤掉修改与验收所需的上下文。
     if (
-        name == "survey"
+        name in ("survey", "field_scan", "zoom")
         and len(history) >= 3
         and all(
-            row["tool"] == "survey"
+            row["tool"] == name
             and row["version"] == last["version"]
-            and row["args"]["zone"] == last["args"]["zone"]
+            and row["args"].get("zone") == last["args"].get("zone")
             for row in history[-3:]
         )
     ):
-        return "mcp__pid__survey"
+        return "mcp__pid__" + name
 
     def viewport(row):
         return {k: v for k, v in row["args"].items() if k not in ("why", "raw")}
@@ -298,8 +298,50 @@ class Gateway:
                 and "mcp__pid__draft" in tools
             ):
                 payload["messages"][-1]["content"] += (
-                    " 试装未保留。先按 corrections 核对外壳、拆出的部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
+                    " 试装未保留。先按 corrections 核对对象类别、部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
                 )
+            if (
+                history
+                and history[-1]["tool"] == "field_scan"
+                and "mcp__pid__draft" in tools
+                and not pending
+            ):
+                payload["messages"][-1]["content"] += (
+                    " 最近一张是原图拼图，蓝框上方整数对应 item。按可见图形和文字自行分类。证据充足就直接 draft，批量 identify。证据不足沿 ends 调 walk_line 或查局部，不要反复翻页。"
+                )
+            if (
+                history
+                and history[-1]["tool"] == "walk_line"
+                and "mcp__pid__draft" in tools
+                and not pending
+            ):
+                payload["messages"][-1]["content"] += (
+                    " 顶部是原管触及的局部，先看 closeups 蓝框本身，不把框外仪表算入。若发现未建主体直接 identify。若已核实泵出口与阀或完整出入口，试装 branch 或 route。只选已建对象的 E 编号。"
+                )
+            if history and "mcp__pid__walk_line" in tools and not pending:
+                recent = next(
+                    (
+                        h
+                        for h in reversed(history)
+                        if h["tool"] == "decide"
+                        and isinstance(h["result"], dict)
+                        and h["result"].get("unexplored")
+                    ),
+                    None,
+                )
+                if (
+                    recent
+                    and not any(
+                        h["tool"] == "walk_line" and h["version"] == recent["version"]
+                        for h in history
+                    )
+                    and recent["version"] == history[-1]["version"]
+                ):
+                    payload["messages"][-1]["content"] += (
+                        " 你刚建成的实体还有未调查管口 "
+                        + str(list(recent["result"]["unexplored"].items())[:6])
+                        + "，优先自行选一根外管 walk_line。检查误选，未接通的实体若类别错误可用 draft 的 revise 改判。"
+                    )
             if repeated and repeated not in tools:
                 payload["messages"][-1]["content"] += (
                     " 连续查询或试改重复，本轮请改用其他工具。可以局部放大，或核对候选和正式版。"

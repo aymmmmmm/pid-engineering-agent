@@ -26,12 +26,14 @@ from geometry_options import options
 from formal_review import confirm, evidence, free_marks, revisit
 from graph_view import commands, frame, intersects
 from pen_review import assemble, expand, measurements, occupied, survey
-from plant import inventory, paths
+from plant import inventory, paths, short
 from raw_page import by_id
 from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "field_scan",
+    "walk_line",
     "raw_outlines",
     "part_map",
     "audit_labels",
@@ -74,6 +76,8 @@ class Workspace:
         self.seen = set()
         self.failed_creations = set()
         self.failed_builds = set()
+        self.observed = set()
+        self.walked = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -104,7 +108,43 @@ class Workspace:
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
-                if op["kind"] == "build":
+                if op["kind"] == "revise":
+                    from field_survey import revise
+
+                    stage = rebuild_all(
+                        self.s, revise(self.s, stage, op, self.observed)
+                    )
+                elif op["kind"] == "identify":
+                    from field_survey import identify
+
+                    obj = identify(self.s, stage, op, self.observed)
+                    stage = rebuild_all(self.s, stage["objects"] + [obj])
+                elif op["kind"] in ("route", "branch"):
+                    from field_survey import attach_route
+
+                    objects = attach_route(
+                        self.s,
+                        stage["objects"],
+                        op["order"],
+                        self.walked,
+                        op["kind"] == "branch",
+                    )
+                    trial = rebuild_all(self.s, objects)
+                    require(
+                        trial != stage
+                        and (
+                            op["order"] in paths(trial)
+                            if op["kind"] == "route"
+                            else any(
+                                r["directed"]
+                                and op["order"] == [short(k) for k in r["order"]]
+                                for r in trial["routes"]
+                            )
+                        ),
+                        "正式路线未贯通或已存在",
+                    )
+                    stage = trial
+                elif op["kind"] == "build":
                     from part_graph import geometry
 
                     if repair:
@@ -155,6 +195,23 @@ class Workspace:
                 results.append("试装")
             except (ValueError, KeyError, TypeError, IndexError) as e:
                 results.append("拒绝 " + str(e))
+                if isinstance(op, dict) and op.get("kind") in (
+                    "identify",
+                    "revise",
+                    "route",
+                    "branch",
+                ):
+                    corrections[str(index)] = dict(item=op.get("item"), reason=str(e))
+                    if type(op.get("item")) == int and op["item"] in self.observed:
+                        from field_survey import atlas
+
+                        row = atlas(self.s)[0][op["item"]]
+                        corrections[str(index)].update(
+                            curves=row["curves"],
+                            closed=row["closed"],
+                            contacts=[i for i, _ in row["ends"]],
+                            text=[q["text"] for q in row["labels"]][:5],
+                        )
                 if (
                     repair
                     and isinstance(op, dict)
@@ -188,7 +245,7 @@ class Workspace:
                         if k not in by_id(d.g)
                     ]
                 }
-                if any(op["kind"] in ("create", "build") for op in ops)
+                if any(op["kind"] in ("create", "build", "identify") for op in ops)
                 else {}
             ),
             **attachments(stage),
@@ -210,6 +267,63 @@ class Workspace:
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name in ("field_scan", "walk_line"):
+            from field_survey import catalogue, walk, montage
+
+            require(
+                self.s.raw.get("adaptive", {}).get("fieldSurvey"),
+                "需要新提取的拓扑原笔",
+            )
+            if name == "field_scan":
+                d.decide(dict(tool="zoom", rect=args["rect"], why=args["why"]))
+                require(args["offset"] >= 0, "offset 不能为负数")
+                data = catalogue(self.s, d.box, occupied(d.current), args["offset"])
+                self.observed.update(data["items"])
+                for row in data["items"].values():
+                    self.seen.update(row["pens"] + row["ends"])
+                return data, montage(self.image, self.s, data["items"]) if data[
+                    "items"
+                ] else self.render(d.box)
+            require(args["pen"] in self.seen, "先看原图外管号")
+            data = walk(self.s, args["pen"])
+            self.walked.update(data["pens"])
+            self.seen.update(data["pens"])
+            box = union(self.s.paths[i]["bbox"] for i in data["pens"])
+            pad = max(self.s.box) * 0.04
+            picture = self.render(
+                [
+                    max(0, box[0] - pad),
+                    max(0, box[1] - pad),
+                    min(self.s.box[2], box[2] + pad),
+                    min(self.s.box[3], box[3] + pad),
+                ]
+            )
+            from field_survey import atlas
+
+            keys = list(data["items"])[:4]
+            if keys:
+                items, _ = atlas(self.s)
+                data["closeups"] = {
+                    k: dict(
+                        pens=items[k]["pens"],
+                        ends=[i for i, _ in items[k]["ends"]],
+                        used=bool(occupied(d.current).intersection(items[k]["pens"])),
+                    )
+                    for k in keys
+                }
+                self.observed.update(keys)
+                for row in data["closeups"].values():
+                    self.seen.update(row["pens"] + row["ends"])
+                top = Image.open(BytesIO(montage(self.image, self.s, keys)))
+                bottom = Image.open(BytesIO(picture))
+                bottom.thumbnail((1280, 900))
+                canvas = Image.new("RGB", (1280, top.height + bottom.height), "white")
+                canvas.paste(top)
+                canvas.paste(bottom, (0, top.height))
+                buf = BytesIO()
+                canvas.save(buf, format="PNG")
+                picture = buf.getvalue()
+            return data, picture
         if name == "part_map":
             from part_graph import geometry
 
@@ -374,6 +488,10 @@ class Workspace:
                     self.views.pop(z, None)
             self.trial_image = None
             self.choices = {}
+            if self.observed and choice == "commit":
+                from field_survey import frontier
+
+                result = dict(result, unexplored=frontier(self.s, d.g, self.walked))
             return result, None
         if name == "trace":
             require(args.get("target", "*") == "*", "单个对象请用 trace_pipeline")
@@ -530,6 +648,16 @@ def serve(root):
         )
 
     @server.tool()
+    def field_scan(rect: list[float], why: str, offset: int = 0):
+        """自主判读的原图局部拼图。rect 百分比范围，offset 每页24项。item编号对应蓝框，pens 原笔，ends 相接线号，text 附近文字。自行判别，不给类别。"""
+        return invoke("field_scan", locals())
+
+    @server.tool()
+    def walk_line(pen: int, why: str):
+        """沿已看过的外管原笔号追踪到下一符号，返回经过的笔、接触编号、分支和无向端点。"""
+        return invoke("walk_line", locals())
+
+    @server.tool()
     def trace_pipeline(target: str, why: str):
         """target 填 * 看全图工艺分支、路线、未接端、阀口冲突、执行器误接风险。填对象ID查经过它的有向路线、管段与原笔。草稿存在时看草稿，不能代替正式 trace。"""
         return invoke("trace_pipeline", locals())
@@ -620,7 +748,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

@@ -39,26 +39,44 @@ def arrowheads(sheet, lines, eps):
 
 def split(lines, eps):
     """端点落在管段内部时切分。中段交叉没有端点，保持分离。"""
+    from bisect import bisect_left, bisect_right
+    from math import floor
+
+    buckets = defaultdict(list)
     nodes = []
 
     def node(p):
-        near = [q for q in nodes if dist(p, q) <= eps]
+        x, y = (floor(c / eps) for c in p)
+        near = [
+            q
+            for i in range(x - 1, x + 2)
+            for j in range(y - 1, y + 2)
+            for q in buckets.get((i, j), ())
+            if dist(p, q) <= eps
+        ]
         if len(near) > 1:
             raise ValueError("多个管端同时落入容差")
         if near:
             return near[0]
+        buckets[x, y].append(p)
         nodes.append(p)
         return p
 
     normalized = [dict(e, a=node(e["a"]), b=node(e["b"])) for e in lines]
+    # 按垂直于管段的坐标找端点，跨网格的长管仍查全长。
+    ordered = [sorted((p[1 - i], p) for p in nodes) for i in (0, 1)]
+    coords = [[v for v, _ in group] for group in ordered]
     out = []
     for e in normalized:
         a, b = e["a"], e["b"]
         axis = int(abs(a[1] - b[1]) > abs(a[0] - b[0]))
         lo, hi = sorted([a[axis], b[axis]])
+        c = a[1 - axis]
+        start = bisect_left(coords[axis], c - eps)
+        stop = bisect_right(coords[axis], c + eps)
         mid = [
             p
-            for p in nodes
+            for _, p in ordered[axis][start:stop]
             if lo + eps < p[axis] < hi - eps and abs(p[1 - axis] - a[1 - axis]) < eps
         ]
         if mid and e.get("arrow"):

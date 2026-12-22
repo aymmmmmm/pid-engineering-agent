@@ -36,6 +36,17 @@ def split_at_faces(lines, main, faces, eps):
 def active_lines(sheet, objects):
     lines = sheet.lines
     for o in objects:
+        if o.get("fieldRoute"):
+            from field_survey import route
+
+            spec = o["fieldRoute"]
+            verified = route(
+                sheet, objects, spec["order"], set(spec["pens"]), spec["partial"]
+            )
+            if {e["id"] for e in verified} & {e["id"] for e in lines}:
+                raise ValueError("管段已占用")
+            lines = lines + verified
+    for o in objects:
         if o.get("splice"):
             lines, _ = split_at_faces(
                 lines, o["splice"], o["evidence"]["faces"], max(sheet.box) * 0.48 / 2400

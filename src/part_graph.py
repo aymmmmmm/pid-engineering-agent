@@ -467,6 +467,16 @@ class Geometry:
             )
         if self.ownership and kind in ("valve", "meter", "tank", "instrument"):
             require(tag, "缺少独立类别证据，不能仅凭两个接点认定设备")
+        if self.s.raw["adaptive"].get("fieldSurvey") and kind == "pump":
+            from field_survey import check_media
+
+            check_media(self.s, keys, ports)
+            require(
+                tag
+                or roles.get("internal")
+                and any(pump_letter(self.edges[i]) for i in roles["internal"]),
+                "缺少泵位号或内部 P 形标志，接点不足以证明是泵",
+            )
         require(tag or len(ports) == 2, "未关联位号的对象需要两个独立实接管口")
         require(kind != "pump" or len(ports) == 2, "泵需要进出两个管口")
         require(

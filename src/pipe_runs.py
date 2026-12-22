@@ -81,7 +81,9 @@ def groups(s, regions=(), mixed=False):
         lookup[pid] = width
         widths[None if mixed else round(width, 2)].append((pid, v))
     for width, lines in widths.items():
-        if len(lines) > 1800:
+        if len(lines) > 1800 and not getattr(s, "raw", {}).get("adaptive", {}).get(
+            "fieldSurvey"
+        ):
             continue
         edges = [dict(id=pid, a=a, b=b) for pid, v in lines for a, b in zip(v, v[1:])]
         try:

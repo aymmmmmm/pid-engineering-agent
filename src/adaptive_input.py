@@ -99,6 +99,7 @@ def extract(pdf, page, out, ocr=False, topology=False):
         raw["adaptive"]["composite"] = True
         raw["adaptive"]["parts"] = True
         raw["adaptive"]["ownership"] = True
+        raw["adaptive"]["fieldSurvey"] = True
         if ocr and raw["paths"] and not any(p.get("layer") for p in raw["paths"]):
             from outline_text import read_regions, read_pass
             from label_runs import glyph_regions, arc_regions, split_circles
