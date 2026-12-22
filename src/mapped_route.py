@@ -190,14 +190,18 @@ def materialize(s, op):
 
 
 def apply(s, g, op, seen):
-    from drawing_tools import rebuild_all
-
     ids = op["lines"]
     require(
         isinstance(ids, list) and all(type(i) is int and i in seen for i in ids),
         "先用 line_map 查阅所选管笔，lines 填整数数组",
     )
     added, edges = materialize(s, op)
+    return install(s, g, op, added, edges)
+
+
+def install(s, g, op, added, edges):
+    from drawing_tools import rebuild_all
+
     linked = {
         r[k]
         for name in ("links", "auxiliaryLinks", "instrumentLinks")
@@ -247,13 +251,32 @@ def verified_lines(s, objects, existing):
     for obj in objects:
         if not obj.get("connection"):
             continue
-        expected, edges = materialize(s, obj["connection"])
+        spec = obj["connection"]
+        if spec["kind"] == "ink":
+            from ink_route import assemble
+
+            expected, edges = assemble(s, spec)
+        else:
+            expected, edges = materialize(s, spec)
         require(
             obj == expected[0] and all(current.get(o["id"]) == o for o in expected),
             "路线证据与对象或管口不一致",
         )
         for e in edges:
-            require(e["id"] not in occupied, "管段已占用")
+            if e["id"] in occupied:
+                prior = [r for r in existing if r["id"] == e["id"]]
+                # 仅允许整根无向管笔补方向，不能覆盖支管、已有流向或切开的笔。
+                require(
+                    spec["kind"] == "ink"
+                    and len(prior) == 1
+                    and not prior[0]["flow"]
+                    and any(
+                        max(dist(e["a"], prior[0][a]), dist(e["b"], prior[0][b]))
+                        <= max(s.box) / 1700
+                        for a, b in (("a", "b"), ("b", "a"))
+                    ),
+                    "管段已占用或与已有管段端点不符",
+                )
             require(
                 not any(r["a"] == e["b"] and r["b"] == e["a"] for r in lines),
                 "主管反向重用",

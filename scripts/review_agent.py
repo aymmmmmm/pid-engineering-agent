@@ -6,6 +6,8 @@ from pathlib import Path
 
 LABELS = {
     "inspect_route": "核对自主选择的路线原图",
+    "ink_sight": "核对指定直线上的轮廓与交点",
+    "ink_view": "按原图选择轮廓和转向笔",
     "line_map": "查阅管笔、间隔与箭头",
     "take_branch": "选择主管方向并核对端点",
     "process_walk": "核实泵口、原管和沿线中断",

@@ -199,7 +199,17 @@ def repeated_call(history):
     ):
         return "mcp__pid__draft"
     if (
-        name not in {"zoom", "survey", "inspect", "revisit", "field_scan", "walk_line"}
+        name
+        not in {
+            "ink_view",
+            "ink_sight",
+            "zoom",
+            "survey",
+            "inspect",
+            "revisit",
+            "field_scan",
+            "walk_line",
+        }
         or prev["tool"] != name
         or prev["version"] != last["version"]
     ):
@@ -207,7 +217,7 @@ def repeated_call(history):
 
     # 翻页时参数不同，连续读完整个密集分区仍可能挤掉修改与验收所需的上下文。
     if (
-        name in ("survey", "field_scan", "zoom")
+        name in ("survey", "field_scan", "zoom", "ink_view")
         and len(history) >= 3
         and all(
             row["tool"] == name
@@ -307,6 +317,14 @@ class Gateway:
                 payload["messages"][-1]["content"] += (
                     " 试装未保留。先按 corrections 核对对象类别、部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
                 )
+                if any(
+                    op.get("kind") == "ink"
+                    for op in history[-1]["args"].get("ops", [])
+                    if isinstance(op, dict)
+                ):
+                    payload["messages"][-1]["content"] += (
+                        " 泵体有误时按 textArea 原文中心附近形状与出管重新选笔，用 ink_sight 查看新直笔。若只能确定泵，可 draft kind=ink_body，item 泵壳整数，tag 位号，out 外接直管整数。核对 corrections.sections，最后一个 bodies 必须是末段直线上有文字与箭头的长出口框，不能在三通停下。末段 perpendicular 中查转弯直笔。每个方向只留一根实际管笔，缺转向则在平行轴之间插入垂直轴。立即改 draft。"
+                    )
                 if "connect" in str(history[-1]["args"].get("ops", [])):
                     payload["messages"][-1]["content"] += (
                         " 已选管笔若连续且首尾正确，保留 lines 原顺序，调用 inspect_route 复查此前选择的管笔和间隔数量，再按 count 修正 via，禁止重复错误。"
@@ -332,6 +350,29 @@ class Gateway:
             if history and "mcp__pid__draft" in tools and not pending:
                 observed = history[-1]
                 data = observed["result"]
+                if observed["tool"] == "overview" and "textPercent" in data:
+                    payload["messages"][-1]["content"] += (
+                        " textPercent 是全页文字和百分比中心。优先按完整竖排泵号所在的百分比取 ink_view，包含该泵及左右至少30%页宽的下游，检查图纸底部。控制图可能仅一小块是工艺区。"
+                    )
+                    vertical = [
+                        r
+                        for r in data["textPercent"]
+                        if "PUMP " in r[0] and any(c.isdigit() for c in r[0])
+                    ]
+                    if vertical:
+                        payload["messages"][-1]["content"] += (
+                            " 图中带数字的泵文字及坐标 "
+                            + str(vertical[:6])
+                            + "。核对这些区域，勿重复控制柜。"
+                        )
+                if observed["tool"] == "ink_view":
+                    payload["messages"][-1]["content"] += (
+                        " 选泵出口和末端的棕色管笔编号，调用 ink_sight 同时核对各方向，直接看直线上有哪些阀。优先有位号的泵，避开控制区。"
+                    )
+                if observed["tool"] == "ink_sight" and data.get("sections"):
+                    payload["messages"][-1]["content"] += (
+                        " 立即按 sections 试装 draft kind=ink。bodies 仅填泵、沿线阀和异径管、带箭头文字出口框的蓝号（位于末段而非三通）。types 只填中间件，端面不等宽为 reducer，等宽为 valve。axes 每个行进方向一根棕号。两平行管之间要插入垂直管，选 perpendicular 或其他已见棕号。不要把三通和支路附件当阀。tag 按原文字。"
+                    )
                 if (
                     observed["tool"] == "line_map"
                     and data.get("blocks")

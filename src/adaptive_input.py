@@ -68,6 +68,42 @@ def recognize_text(pdf, page):
         return words((Path(folder) / "text.tsv").read_text(), scale, pix.width, rotated)
 
 
+def side_text(pdf, page):
+    """按顺时针方向补读竖排文字，保留坐标与置信度。"""
+    import pymupdf
+
+    with pymupdf.open(pdf) as doc, TemporaryDirectory() as folder:
+        p = doc[page - 1]
+        scale = min(3, 8000 / max(p.rect.width, p.rect.height))
+        pix = p.get_pixmap(
+            matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY
+        )
+        image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+        image.transpose(Image.Transpose.ROTATE_270).save(Path(folder) / "side.png")
+        subprocess.run(
+            [
+                "tesseract",
+                "side.png",
+                "side",
+                "--psm",
+                "11",
+                "-c",
+                "tessedit_create_tsv=1",
+            ],
+            cwd=folder,
+            env=dict(os.environ, OMP_THREAD_LIMIT="1"),
+            check=True,
+            timeout=180,
+        )
+        rows = words((Path(folder) / "side.tsv").read_text(), 1, 0, False)
+        for row in rows:
+            x, y, u, t = row["bbox"]
+            row["bbox"] = [
+                round(a / scale, 3) for a in (y, pix.height - u, t, pix.height - x)
+            ]
+        return rows
+
+
 def extract(pdf, page, out, ocr=False, topology=False):
     try:
         raw = export(pdf, page, out)
@@ -101,6 +137,7 @@ def extract(pdf, page, out, ocr=False, topology=False):
         raw["adaptive"]["ownership"] = True
         raw["adaptive"]["fieldSurvey"] = True
         if ocr and raw["paths"] and not any(p.get("layer") for p in raw["paths"]):
+            raw["adaptive"]["sideText"] = side_text(pdf, page)
             from outline_text import read_regions, read_pass
             from label_runs import glyph_regions, arc_regions, split_circles
 

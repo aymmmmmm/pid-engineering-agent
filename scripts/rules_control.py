@@ -39,11 +39,13 @@ subprocess.run(
 image = Image.open(out / "source.png")
 g = rebuild_all(s, read(source / "graph.json")["objects"])
 before = set(o["id"] for o in g["objects"])
+from ink_control import run
 from line_map import board, show
 from mapped_route import apply as connect, fitting
 from collections import deque
 
 log = []
+g = run(s, g, log)
 seen = set()
 try:
     info, _ = show(s, image, seen)
@@ -125,6 +127,13 @@ for k, row in items.items():
         op = dict(item=k, type="terminal")
     elif len(tagged) == 1 and row["curves"]:
         op = dict(item=k, type="instrument", tag=tagged[0]["text"])
+    elif (
+        row["closed"]
+        and row["curves"]
+        and abs(row["box"][2] - row["box"][0] - (row["box"][3] - row["box"][1]))
+        <= 0.02 * (row["box"][3] - row["box"][1])
+    ):
+        op = dict(item=k, type="instrument")
     else:
         continue
     try:

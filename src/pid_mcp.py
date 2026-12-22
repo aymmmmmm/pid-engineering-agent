@@ -33,6 +33,8 @@ from vision import digest, read, save
 
 TOOLS = {
     "inspect_route",
+    "ink_sight",
+    "ink_view",
     "line_map",
     "take_branch",
     "process_walk",
@@ -84,6 +86,7 @@ class Workspace:
         self.walked = set()
         self.explored = set()
         self.mapped = set()
+        self.ink_seen = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -114,7 +117,15 @@ class Workspace:
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
-                if op["kind"] == "connect":
+                if op["kind"] == "ink":
+                    from ink_route import apply
+
+                    stage = apply(self.s, stage, op, self.ink_seen)
+                elif op["kind"] == "ink_body":
+                    from ink_route import standalone
+
+                    stage = standalone(self.s, stage, op, self.ink_seen)
+                elif op["kind"] == "connect":
                     from mapped_route import apply
 
                     stage = apply(self.s, stage, op, self.mapped)
@@ -211,6 +222,8 @@ class Workspace:
                 results.append("拒绝 " + str(e))
                 if isinstance(op, dict) and op.get("kind") in (
                     "equip",
+                    "ink",
+                    "ink_body",
                     "connect",
                     "discharge",
                     "identify",
@@ -219,6 +232,16 @@ class Workspace:
                     "branch",
                 ):
                     corrections[str(index)] = dict(item=op.get("item"), reason=str(e))
+                    if op["kind"] in ("ink", "ink_body"):
+                        from ink_view import measurements, focus
+
+                        corrections[str(index)].update(
+                            textArea=focus(self.s, op.get("tag"), self.ink_seen),
+                            sections=measurements(self.s, op, self.ink_seen),
+                            bodies=op.get("bodies"),
+                            axes=op.get("axes"),
+                            action="核对蓝色轮廓、实际经过的阀和棕色转向原笔，仅修正错误选择，禁止重复照抄",
+                        )
                     if op["kind"] == "connect":
                         from mapped_route import feedback as connection_feedback
 
@@ -294,6 +317,15 @@ class Workspace:
             from mapped_route import inspect_route
 
             return inspect_route(self.s, self.image, args["lines"], self.mapped)
+        if name == "ink_sight":
+            from ink_view import sight
+
+            return sight(self.s, self.image, args["axes"], self.ink_seen)
+        if name == "ink_view":
+            from ink_view import show
+
+            require(self.s.raw.get("adaptive", {}).get("fieldSurvey"), "需要拓扑原笔")
+            return show(self.s, self.image, args["rect"], self.ink_seen)
         if name == "line_map":
             from line_map import show
 
@@ -422,8 +454,15 @@ class Workspace:
             self.seen.update(data["pens"])
             return data, self.render(data["box"])
         if name == "overview":
+            extra = {}
+            if self.s.raw.get("adaptive", {}).get("fieldSurvey"):
+                from ink_view import lettering
+
+                extra["textPercent"] = lettering(self.s)
             return dict(
-                objects=inventory(d.current, self.s.box), routes=paths(d.current)
+                **extra,
+                objects=inventory(d.current, self.s.box),
+                routes=paths(d.current),
             ), self.render(self.s.box)
         if name == "survey" or (name == "zoom" and args.get("raw")):
             if name == "survey":
@@ -701,6 +740,16 @@ def serve(root):
         return invoke("inspect_route", locals())
 
     @server.tool()
+    def ink_sight(axes: list[int], why: str):
+        """横切已见直笔所在直线，原图拼图显示穿过的轮廓和相交笔。选泵出口和末段管各一根，可同时多个方向。"""
+        return invoke("ink_sight", locals())
+
+    @server.tool()
+    def ink_view(rect: list[float], why: str):
+        """直接查原图百分比区域 [左,上,右,下]。蓝色 shapes 键为相贴笔组编号，棕色 axes 键为原直笔，H 水平 V 竖直。自行按流向选择。下一步 draft kind=ink，tag 泵号，bodies 蓝号数组，types 中间件类别数组，axes 每个直行方向一根原管笔号。"""
+        return invoke("ink_view", locals())
+
+    @server.tool()
     def line_map(why: str):
         """查看管笔坐标、接触对、箭头及间隔原图。自主选取泵至出口的管笔顺序后 draft，kind=connect，tag=位号，lines=有序管笔整数数组，via=按次序的非 touch 判读数组。"""
         return invoke("line_map", locals())
@@ -816,7 +865,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

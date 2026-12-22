@@ -42,7 +42,9 @@ def active_lines(sheet, objects):
     if any(o.get("connection") for o in objects):
         from mapped_route import verified_lines
 
-        lines = lines + verified_lines(sheet, objects, lines)
+        directed = verified_lines(sheet, objects, lines)
+        replaced = {e["id"] for e in directed}
+        lines = [e for e in lines if e["id"] not in replaced] + directed
     for o in objects:
         if o.get("fieldRoute"):
             from field_survey import route

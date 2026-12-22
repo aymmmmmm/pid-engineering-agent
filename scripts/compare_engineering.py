@@ -34,6 +34,8 @@ def retained_edits(history):
             "part_map",
             "field_scan",
             "inspect_route",
+            "ink_sight",
+            "ink_view",
             "line_map",
             "take_branch",
             "process_walk",
@@ -66,6 +68,7 @@ def retained_edits(history):
                     "equip",
                     "discharge",
                     "connect",
+                    "ink",
                 ):
                     continue
                 pens = (
@@ -79,9 +82,12 @@ def retained_edits(history):
                         "equip",
                         "discharge",
                         "connect",
+                        "ink",
                     )
                     else set()
                 )
+                if op["kind"] == "ink":
+                    pens.update(op["axes"] + op["bodies"])
                 if op["kind"] == "connect":
                     pens.update(op["lines"])
                 if op["kind"] == "build":

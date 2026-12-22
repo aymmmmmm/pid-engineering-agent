@@ -101,6 +101,13 @@ def commands(s, g, box, draft=None):
             x, y = center(label["bbox"])
             size = (label["bbox"][3] - label["bbox"][1]) * 0.85
             text = o["tag"]
+            if label.get("source") == "side OCR":
+                a, b, c, d = label["bbox"]
+                size = min((c - a) * 0.85, (d - b) / max(len(text) * 0.6, 1))
+                html.append(
+                    f'<text x="{x}" y="{y}" font-size="{size}" text-anchor="middle" transform="rotate(-90 {x} {y})">{escape(text)}</text>'
+                )
+                continue
             if label["field"] in ("letters", "upper", "digits"):
                 text = text.split("-")[int(label["field"] == "digits")]
             html.append(
