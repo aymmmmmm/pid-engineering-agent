@@ -33,6 +33,36 @@ def where(block, item, raw):
     ]
 
 
+def paired_port(objs, src, port):
+    """两件共用一个端面时，双方必须各有一个方向相反、归属明确的口。"""
+    dst = port.get("mate")
+    if dst == src or dst not in objs:
+        return False
+
+    def matches(obj, target, direction):
+        faces = obj.get("evidence", {}).get("faces", [])
+        if (
+            obj.get("form") != "inline"
+            or len(faces) != 2
+            or faces[int(direction == "out")] != port["point"]
+        ):
+            return False
+        same = [p for p in obj["ports"] if p["point"] == port["point"]]
+        return (
+            len(same) == 1
+            and same[0].get("mate") == target
+            and same[0]["direction"] == direction
+            and same[0]["source"] in obj["paths"]
+        )
+
+    direction = port["direction"]
+    return (
+        direction in ("in", "out")
+        and matches(objs[src], dst, direction)
+        and matches(objs[dst], src, "out" if direction == "in" else "in")
+    )
+
+
 def ports_graph(objs, lines):
     # 只连接真实工艺端点。对中间设备，单独记录两个口之间是否可以穿越。
     arrows = {e["id"] for e in lines if e["flow"] and not e.get("inferred")}
@@ -48,6 +78,21 @@ def ports_graph(objs, lines):
     for src, o in objs.items():
         for port in o["ports"]:
             start = tuple(port["point"])
+            # 共用端面的两件之间没有独立管笔。只接受双方都明确指向对方的端口。
+            if port.get("mate"):
+                target = port["mate"]
+                if port["direction"] == "out" and paired_port(objs, src, port):
+                    links.append(
+                        dict(
+                            src=src,
+                            dst=target,
+                            paths=[],
+                            points=[list(start)],
+                            flow=True,
+                            arrow=False,
+                        )
+                    )
+                continue
             q = deque([(start, [], [start], [])])
             seen = {start}
             while q:
@@ -108,7 +153,7 @@ def ports_graph(objs, lines):
             k = walk[-1]
             if (
                 objs[k]["kind"]
-                not in ("basin", "valve", "pump", "meter", "filter", "reducer")
+                not in ("basin", "valve", "pump", "meter", "filter", "reducer", "seal")
                 or len(objs[k]["ports"]) != 2
             ):
                 continue

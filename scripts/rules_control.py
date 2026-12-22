@@ -46,6 +46,9 @@ from collections import deque
 
 log = []
 g = run(s, g, log)
+from journey_control import run as follow_symbols
+
+g = follow_symbols(s, g, log)
 seen = set()
 try:
     info, _ = show(s, image, seen)

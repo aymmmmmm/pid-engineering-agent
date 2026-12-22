@@ -4,7 +4,7 @@ from math import dist
 
 from commit_raw import apply, marker_body, require
 from field_geometry import infrastructure
-from field_solver import Field
+from field_solver import Field, paired_port
 from graph_view import intersects
 from line_edits import active_lines
 from plant import clean, gaps, inventory, paths, rebuild, short
@@ -78,6 +78,7 @@ class Page:
 
     def ports(self, g):
         lines = active_lines(self, g["objects"])
+        objects = {o["id"]: o for o in g["objects"]}
         out = {}
         for o in g["objects"]:
             if o["kind"] != "valve":
@@ -98,8 +99,10 @@ class Page:
                 )
                 for tip in faces
             ]
-            old = sorted(number(p["source"]) for p in o["ports"])
-            valid = all(
+            pipe_ports = [p for p in o["ports"] if not p.get("mate")]
+            mates = [p for p in o["ports"] if p.get("mate")]
+            old = sorted(number(p["source"]) for p in pipe_ports)
+            valid = all(paired_port(objects, o["id"], p) for p in mates) and all(
                 any(
                     line["id"] == p["source"]
                     and any(
@@ -109,9 +112,9 @@ class Page:
                     )
                     for line in lines
                 )
-                for p in o["ports"]
+                for p in pipe_ports
             )
-            if o.get("form") == "overlay":
+            if mates or o.get("form") == "overlay":
                 valid = valid and all(
                     sum(dist(face, p["point"]) < 0.02 for p in o["ports"]) == 1
                     for face in faces
@@ -127,6 +130,8 @@ class Page:
                 right=touches[1],
                 conflict=not valid or expected != old,
             )
+            if mates:
+                out[short(o["id"])]["mates"] = [short(p["mate"]) for p in mates]
         return out
 
     def residual(self, g):

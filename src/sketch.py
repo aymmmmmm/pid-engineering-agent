@@ -1,0 +1,243 @@
+"""用已查阅的原笔组合主体。位号和管口各自独立取证。"""
+
+from math import dist
+import re
+from commit_raw import require
+from runtime import center, dimensions, union, contains
+from ink_view import ink, within
+from ink_route import compact, labels
+from part_graph import hits
+from outline_objects import entity
+from field_survey import montage
+from sheet import number
+
+KINDS = {
+    "pump",
+    "motor",
+    "tank",
+    "instrument",
+    "filter",
+    "valve",
+    "meter",
+    "reducer",
+    "seal",
+    "symbol",
+}
+
+
+def contours(m, ids):
+    require(ids and len(ids) <= 100 and len(ids) == len(set(ids)), "请提供不重复的原笔")
+    require(
+        all(k in m.box and not m.s.paths[k]["dash"] for k in ids), "原笔不存在或带虚线"
+    )
+    b = union(m.box[k] for k in ids)
+    w, h = dimensions(b)
+    require(
+        min(w, h) > m.tol * 2 and max(w, h) < m.span * 0.21,
+        "核对边界，不能把整根管线归入设备",
+    )
+    pending = set(ids[1:])
+    joined = {ids[0]}
+    while pending:
+        adjacent = {
+            k for k in pending if any(within(m.box[j], m.box[k], m.tol) for j in joined)
+        }
+        require(adjacent, "存在脱离主体的笔，请复查部件归属")
+        pending -= adjacent
+        joined |= adjacent
+    return b
+
+
+def curved(m, ids):
+    return any(
+        "C" in m.s.paths[j]["commands"] or len(m.v.get(j, ())) >= 11 for j in ids
+    )
+
+
+def shell(m, ids):
+    lines = [m.v[k] for k in ids if k in m.v]
+    for v in lines:
+        for p in (v[0], v[-1]):
+            if dist(v[0], v[-1]) > m.tol and not any(
+                u is not v and hits(p, u, m.tol) for u in lines
+            ):
+                return False
+    return bool(lines)
+
+
+def matches(m, b):
+    # 允许多段设备编号。文字只能落在给定主体近邻。
+    for q in labels(m, b):
+        if (
+            re.fullmatch(r"[A-Z0-9]+(?:[\s#–—_./-]+[A-Z0-9]+)*", q["text"], re.I)
+            and re.search("[a-zA-Z]", q["text"])
+            and re.search(r"\d", q["text"])
+        ):
+            yield q
+
+
+def parts(m, op):
+    k = op["item"]
+    ids = op.get("pens", m.groups.get(k, [k]))
+    require(
+        isinstance(ids, list)
+        and k in ids
+        and all(type(j) == int for j in ids)
+        and len(ids) == len(set(ids)),
+        "pens 需要包含 item 的原笔整数数组",
+    )
+    return [k] + sorted(j for j in ids if j != k)
+
+
+def make(m, op):
+    ids = parts(m, op)
+    b = contours(m, ids)
+    kind = op["type"]
+    require(kind in KINDS, "类型待核可用 symbol")
+    if kind == "pump":
+        require(
+            curved(m, ids) and shell(m, ids),
+            "请检查外壳弧线与闭合边界，暂不能确认泵可先用 symbol",
+        )
+    obj = entity(m.s.paths[ids[0]], kind)
+    obj.update(
+        source="Agent", paths=[m.s.paths[k]["id"] for k in ids], bbox=b, sketch=True
+    )
+    tag = op.get("tag") or ""
+    if tag:
+        words = [q for q in matches(m, b) if compact(q["text"]) == compact(tag)]
+        require(words, "此文字未在附近核实。先保留无号主体，另查原文")
+        q = words[0]
+        require(
+            all(dist(center(q["bbox"]), center(z["bbox"])) < m.tol * 4 for z in words),
+            "有重号文字，暂不关联",
+        )
+        # 同一排的文字不能借给相邻的相似轮廓。
+        for j, group, box in m.shapes():
+            if j in ids or not curved(m, group):
+                continue
+            if all(0.7 < a / c < 1.45 for a, c in zip(dimensions(b), dimensions(box))):
+                require(
+                    dist(center(q["bbox"]), center(b)) + m.tol
+                    < dist(center(q["bbox"]), center(box)),
+                    "相邻同形轮廓更接近或等距，先核实文字归属",
+                )
+        obj.update(tag=q["text"], name=q["text"])
+        if q.get("source") == "PDF text":
+            obj["words"] = [q["id"]]
+        else:
+            obj["evidence"]["labels"] = [dict(q, field="run")]
+    return obj
+
+
+def save(s, g, op, seen):
+    from drawing_tools import rebuild_all
+
+    m = ink(s)
+    prior = next(
+        (o for o in g["objects"] if o.get("sketch") and number(o["id"]) == op["item"]),
+        None,
+    )
+    if prior:
+        if prior["ports"]:
+            require(
+                prior.get("connection", {}).get("kind") == "journey"
+                and set(op) <= {"kind", "tag", "item", "type"}
+                and op.get("type", prior["kind"]) == prior["kind"]
+                and "tag" in op,
+                "已接管对象只能补位号",
+            )
+            from journey import assemble
+
+            spec = dict(prior["connection"], tag=op["tag"])
+            updated = assemble(s, spec)[0][0]
+            require(updated != prior, "位号未改变")
+            require(
+                not updated["tag"]
+                or all(
+                    q is prior or compact(q["tag"]) != compact(updated["tag"])
+                    for q in g["objects"]
+                ),
+                "位号已使用",
+            )
+            return rebuild_all(s, [updated if q is prior else q for q in g["objects"]])
+        op = dict(
+            dict(
+                type=prior["kind"],
+                tag=prior["tag"],
+                pens=[number(x) for x in prior["paths"]],
+            ),
+            **op,
+        )
+    ids = parts(m, op)
+    require(set(ids).issubset(seen), "先查阅全部原笔")
+    obj = make(m, op)
+    rest = [o for o in g["objects"] if o is not prior]
+    require(obj != prior, "已保存相同主体")
+    for old in rest:
+        require(not set(old["paths"]).intersection(obj["paths"]), "与已有对象重叠")
+        require(
+            not obj["tag"] or compact(old["tag"]) != compact(obj["tag"]), "位号已使用"
+        )
+    require(
+        not set(obj["paths"]).intersection(p for e in g["links"] for p in e["paths"]),
+        "原笔已用于连接",
+    )
+    return rebuild_all(s, rest + [obj])
+
+
+def layout(m, b, ids):
+    w, h = dimensions(b)
+    return (round(w / m.span * 500), round(h / m.span * 500), curved(m, ids), len(ids))
+
+
+def gallery(s, image, seen, rect, offset):
+    from corridor import network
+
+    m = ink(s)
+    x, y, u, v = rect
+    require(
+        0 <= x < u <= 100 and 0 <= y < v <= 100 and offset >= 0, "rect 填页面百分比"
+    )
+    area = [z * s.box[2 + i % 2] / 100 for i, z in enumerate(rect)]
+    rows = {}
+    counts = {}
+    net = network(m)
+    for k, ids, b in m.shapes():
+        if not contains(area, *center(b)):
+            continue
+        code = layout(m, b, ids)
+        counts[code] = counts.get(code, 0) + 1
+        rows[k] = (ids, b, code, net.neighbors(ids, b))
+
+    def rank(k):
+        ids, b, code, ends = rows[k]
+        return (
+            bool(ends),
+            bool(counts[code] > 1),
+            code[2],
+            len(ids) > 1,
+            min(dimensions(b)),
+            -k,
+        )
+
+    items = {}
+    boxes = {}
+    for k in sorted(rows, key=rank, reverse=True)[offset : offset + 16]:
+        ids, b, code, ends = rows[k]
+        items[k] = dict(
+            pens=ids,
+            similar=counts[code],
+            at=list(map(round, center(b))),
+            touch=sorted(ends),
+            text=[q["text"] for q in matches(m, b)][:5],
+        )
+        boxes[k] = dict(box=b)
+        seen.update(ids)
+        seen.update(ends)
+    return dict(
+        items=items,
+        total=len(rows),
+        offset=offset,
+        guide="上方数字为 item，绿色框内是原笔组，touch 为接触笔，不表示已连通。按原图与同形组自行分类。",
+    ), montage(image, s, boxes, symbols=boxes) if boxes else None

@@ -231,7 +231,7 @@ def install(s, g, op, added, edges):
             continue
         require(not claimed.intersection(obj["paths"]), "管线或主体已归属其他对象")
         require(
-            obj["tag"] != op["tag"]
+            (not op["tag"] or obj["tag"] != op["tag"])
             and not set(obj["words"]).intersection(pump["words"]),
             "位号已占用",
         )
@@ -252,7 +252,11 @@ def verified_lines(s, objects, existing):
         if not obj.get("connection"):
             continue
         spec = obj["connection"]
-        if spec["kind"] == "ink":
+        if spec["kind"] == "journey":
+            from journey import assemble
+
+            expected, edges = assemble(s, spec)
+        elif spec["kind"] == "ink":
             from ink_route import assemble
 
             expected, edges = assemble(s, spec)
@@ -263,11 +267,11 @@ def verified_lines(s, objects, existing):
             "路线证据与对象或管口不一致",
         )
         for e in edges:
-            if e["id"] in occupied:
+            if e["id"] in occupied and not e.get("bridge"):
                 prior = [r for r in existing if r["id"] == e["id"]]
                 # 仅允许整根无向管笔补方向，不能覆盖支管、已有流向或切开的笔。
                 require(
-                    spec["kind"] == "ink"
+                    spec["kind"] in ("ink", "journey")
                     and len(prior) == 1
                     and not prior[0]["flow"]
                     and any(

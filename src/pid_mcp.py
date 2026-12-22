@@ -33,6 +33,8 @@ from vision import digest, read, save
 
 TOOLS = {
     "inspect_route",
+    "gallery",
+    "explore",
     "ink_sight",
     "ink_view",
     "line_map",
@@ -68,6 +70,27 @@ def image_tokens(request):
     return (details.get("multimodal_tokens") or {}).get("image", 0)
 
 
+def limit_view(image):
+    """在记录视图摘要前缩放，避免 DSH 重新编码大图。"""
+    area = image.width * image.height
+    if area <= 1_600_000:
+        return image
+    scale = (1_600_000 / area) ** 0.5
+    return image.resize(
+        tuple(max(1, int(v * scale)) for v in image.size), Image.Resampling.LANCZOS
+    )
+
+
+def prepare_view(png):
+    with Image.open(BytesIO(png)) as image:
+        view = limit_view(image)
+        if view is image:
+            return png
+        buf = BytesIO()
+        view.save(buf, format="PNG")
+        return buf.getvalue()
+
+
 class Workspace:
     def __init__(self, root, *, strict=True, show_delta=True):
         self.show_delta = show_delta
@@ -87,6 +110,7 @@ class Workspace:
         self.explored = set()
         self.mapped = set()
         self.ink_seen = set()
+        self.offered = {}
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -98,12 +122,8 @@ class Workspace:
 
     def render(self, box):
         img = frame(self.image, self.s, self.d.current, box, True)
-        # 过大的视图会被 DSH 转成 JPEG。只在生成工具视图时缩放一次。
-        if self.strict and img.width * img.height > 1_600_000:
-            scale = (1_600_000 / (img.width * img.height)) ** 0.5
-            img = img.resize(
-                (int(img.width * scale), int(img.height * scale)), Image.LANCZOS
-            )
+        if self.strict:
+            img = limit_view(img)
         buf = BytesIO()
         img.save(buf, format="PNG")
         return buf.getvalue()
@@ -117,7 +137,16 @@ class Workspace:
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
-                if op["kind"] == "ink":
+                if op["kind"] == "symbol":
+                    from sketch import save as save_symbol
+
+                    stage = save_symbol(self.s, stage, op, self.ink_seen | self.seen)
+                    self.offered.pop(op["item"], None)
+                elif op["kind"] == "journey":
+                    from journey import apply
+
+                    stage = apply(self.s, stage, op, self.offered)
+                elif op["kind"] == "ink":
                     from ink_route import apply
 
                     stage = apply(self.s, stage, op, self.ink_seen)
@@ -224,6 +253,8 @@ class Workspace:
                     "equip",
                     "ink",
                     "ink_body",
+                    "symbol",
+                    "journey",
                     "connect",
                     "discharge",
                     "identify",
@@ -274,7 +305,27 @@ class Workspace:
                     )
         details = {"corrections": corrections} if corrections else {}
         if stage == d.g:
-            return dict(results=results, draft=False, **details), None
+            picture = None
+            review = list(
+                dict.fromkeys(
+                    o.get("item")
+                    for o in ops
+                    if isinstance(o, dict)
+                    and o.get("kind") == "journey"
+                    and type(o.get("item")) == int
+                    and self.offered.get(o.get("item"))
+                )
+            )
+            if review:
+                from journey import observe
+
+                try:
+                    details["review"], picture = observe(
+                        self.s, self.image, review, d.g, self.offered
+                    )
+                except ValueError:
+                    pass
+            return dict(results=results, draft=False, **details), picture
         # 只把可重算的工程字段交给 Desk，审查状态单独保存。
         picture = self.preview(rebuild_all(self.s, stage["objects"]))
         changed = [k for k, o in by_id(stage).items() if o != by_id(d.g).get(k)]
@@ -291,7 +342,10 @@ class Workspace:
                         if k not in by_id(d.g)
                     ]
                 }
-                if any(op["kind"] in ("create", "build", "identify") for op in ops)
+                if any(
+                    op["kind"] in ("create", "build", "identify", "symbol", "journey")
+                    for op in ops
+                )
                 else {}
             ),
             **attachments(stage),
@@ -317,6 +371,21 @@ class Workspace:
             from mapped_route import inspect_route
 
             return inspect_route(self.s, self.image, args["lines"], self.mapped)
+        if name == "gallery":
+            from sketch import gallery
+
+            return gallery(
+                self.s, self.image, self.ink_seen, args["rect"], args.get("offset", 0)
+            )
+        if name == "explore":
+            from journey import observe
+
+            require(
+                0 < len(args["items"]) <= 8
+                and all(k in self.s.paths for k in args["items"]),
+                "选择已保留的泵编号",
+            )
+            return observe(self.s, self.image, args["items"], d.g, self.offered)
         if name == "ink_sight":
             from ink_view import sight
 
@@ -656,6 +725,8 @@ class Workspace:
         )
         missing = self.missing()
         if picture:
+            if self.strict:
+                picture = prepare_view(picture)
             file = f"view-{len(self.history):02}.png"
             (self.root / file).write_bytes(picture)
             record.update(file=file, image=digest(picture))
@@ -738,6 +809,16 @@ def serve(root):
     def inspect_route(lines: list[int], why: str):
         """自主选出从 blocks 到 frames 的完整管笔顺序，检查每个间断及流向，返回所选路径的局部原图。"""
         return invoke("inspect_route", locals())
+
+    @server.tool()
+    def gallery(rect: list[float], why: str, offset: int = 0):
+        """查看整页 [0,0,100,100] 或局部原图小图、相似轮廓、零件原笔和接触笔。自行读图判断类别，先 draft kind=symbol,item=图号整数,type=pump 等，可不填 tag。"""
+        return invoke("gallery", locals())
+
+    @server.tool()
+    def explore(items: list[int], why: str):
+        """对已保存的泵 item 整数数组，实测到箭头的各条走法并核对沿途局部原图。按 stops 顺序自行判读每段间隔，试装 kind=journey。"""
+        return invoke("explore", locals())
 
     @server.tool()
     def ink_sight(axes: list[int], why: str):
@@ -865,7 +946,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """先用 kind=symbol,item=原笔组整数,type=pump 等，可独立建主体。可选 pens 整数数组指定已阅原笔，之后用同 item 更新，可补 tag，已接管的泵也能单独补位号。explore 后用 kind=journey,item=起点编号,choice=路径序号,types=按 stops 逐项填 valve/reducer/seal/meter/filter/bridge。ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

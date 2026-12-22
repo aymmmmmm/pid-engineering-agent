@@ -217,7 +217,7 @@ def repeated_call(history):
 
     # 翻页时参数不同，连续读完整个密集分区仍可能挤掉修改与验收所需的上下文。
     if (
-        name in ("survey", "field_scan", "zoom", "ink_view")
+        name in ("survey", "field_scan", "zoom", "ink_view", "gallery")
         and len(history) >= 3
         and all(
             row["tool"] == name
@@ -309,6 +309,16 @@ class Gateway:
             )
             if (
                 history
+                and history[-1]["tool"] == "submit"
+                and history[-1]["result"]
+                .get("rejected", "")
+                .startswith("证据不足，不能通过")
+            ):
+                payload["messages"][-1]["content"] += (
+                    " 上次整页通过被拒。acceptedScope 仅针对已检查的构件，不能代表整页。请检查 sheet 和 limits，仍有未核实内容时按待核提交，保留核实过的 reviews、routes 和 openEnds。"
+                )
+            if (
+                history
                 and isinstance(history[-1]["result"], dict)
                 and history[-1]["result"].get("corrections")
                 and not pending
@@ -324,6 +334,10 @@ class Gateway:
                 ):
                     payload["messages"][-1]["content"] += (
                         " 泵体有误时按 textArea 原文中心附近形状与出管重新选笔，用 ink_sight 查看新直笔。若只能确定泵，可 draft kind=ink_body，item 泵壳整数，tag 位号，out 外接直管整数。核对 corrections.sections，最后一个 bodies 必须是末段直线上有文字与箭头的长出口框，不能在三通停下。末段 perpendicular 中查转弯直笔。每个方向只留一根实际管笔，缺转向则在平行轴之间插入垂直轴。立即改 draft。"
+                    )
+                if history[-1]["result"].get("review"):
+                    payload["messages"][-1]["content"] += (
+                        " 已重发所选部件局部原图和百分比中心。检查报错的部件。只修改被拒的类别，立即再试 journey。带流量仪表的矩形表体与带波纹的密封区分。"
                     )
                 if "connect" in str(history[-1]["args"].get("ops", [])):
                     payload["messages"][-1]["content"] += (
@@ -352,19 +366,23 @@ class Gateway:
                 data = observed["result"]
                 if observed["tool"] == "overview" and "textPercent" in data:
                     payload["messages"][-1]["content"] += (
-                        " textPercent 是全页文字和百分比中心。优先按完整竖排泵号所在的百分比取 ink_view，包含该泵及左右至少30%页宽的下游，检查图纸底部。控制图可能仅一小块是工艺区。"
+                        " 第一步调用 gallery([0,0,100,100])，看整页原笔组拼图。"
                     )
-                    vertical = [
-                        r
-                        for r in data["textPercent"]
-                        if "PUMP " in r[0] and any(c.isdigit() for c in r[0])
-                    ]
-                    if vertical:
-                        payload["messages"][-1]["content"] += (
-                            " 图中带数字的泵文字及坐标 "
-                            + str(vertical[:6])
-                            + "。核对这些区域，勿重复控制柜。"
-                        )
+                if observed["tool"] == "gallery":
+                    payload["messages"][-1]["content"] += (
+                        " 先检查当前页多笔、同形且有外接管的重复轮廓，结合原图找泵壳。若已见泵就不要翻页，立即批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，不需要位号，不必给 pens。圆形电机与仪表不要当泵。成功后 commit，立刻 explore。"
+                    )
+                if observed["tool"] == "explore" and data.get("walks"):
+                    payload["messages"][-1]["content"] += (
+                        " 对所有能够走到出口的泵立刻批量 draft kind=journey,item=泵号整数,choice=所选序号,types=按 stops 逐项判读，不包括 exit。留白跨线 bridge，斜挡板和菱形均为 valve，异径 reducer，波纹密封 seal，流量计 meter。须结合原图判断。"
+                    )
+                if (
+                    observed["tool"] == "decide"
+                    and observed["args"].get("choice") == "commit"
+                ):
+                    payload["messages"][-1]["content"] += (
+                        " 若已建泵，未追通时立刻 explore(items=全部已保存泵编号整数数组)。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
+                    )
                 if observed["tool"] == "ink_view":
                     payload["messages"][-1]["content"] += (
                         " 选泵出口和末端的棕色管笔编号，调用 ink_sight 同时核对各方向，直接看直线上有哪些阀。优先有位号的泵，避开控制区。"
