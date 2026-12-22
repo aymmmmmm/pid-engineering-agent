@@ -51,12 +51,24 @@ def commands(s, g, box, draft=None):
         for x, y in run["branches"]:
             html.append(f'<circle cx="{x}" cy="{y}" r="2.4" fill="#8c5ba3"/>')
     inferred = {e["id"] for e in getattr(s, "lines", []) if e.get("interpretation")}
+    gaps = set()
+    for o in g["objects"]:
+        for marks in o.get("arrows", {}).values():
+            for k in marks:
+                pen(k, "#058156")
+        for gap in o.get("assumptions", []):
+            gaps.add((tuple(gap["a"]), tuple(gap["b"])))
+            if gap["kind"] == "merge":
+                x, y = gap["a"]
+                html.append(
+                    f'<circle cx="{x}" cy="{y}" r="4" fill="none" stroke="#b05b09"/>'
+                )
     for e in g["links"]:
-        if inferred.isdisjoint(e["paths"]):
+        if not gaps and inferred.isdisjoint(e["paths"]):
             path("M" + " L".join(f"{x} {y}" for x, y in e["points"]), "#058156", 2.1)
             continue
         for pid, (x, y), (a, b) in zip(e["paths"], e["points"], e["points"][1:]):
-            if pid in inferred:
+            if pid in inferred or ((x, y), (a, b)) in gaps:
                 html.append(
                     f'<path d="M{x} {y} L{a} {b}" stroke="#b05b09" stroke-width="1.6" stroke-dasharray="3 2"/>'
                 )

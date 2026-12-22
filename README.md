@@ -10,6 +10,8 @@
 
 追踪有分支的工艺管线可对本地转换或 DSH 使用 `--topology`，已包含 `--adaptive`。详见[管口、分支与页内路线核对](docs/topology.md)。
 
+DSH 还可自行选择从泵壳到出口的原笔顺序，复查阀件、跨线留白和交点。参见[原笔选线、同工具对照和新项目盲测](docs/line-map.md)。
+
 DSH 可核实已有泵壳的部件、位号和排出口，沿实管选择主管方向并核对页内接续框。参见[泵排出路线、纠错和新项目盲测](docs/process-walk.md)。
 
 同一项目的相邻图纸可以用 [trace_pages.py](scripts/trace_pages.py) 按接续号、图号和方向串联。参见 [Port Orchard 跨页路径、首次盲测和复测](docs/cross-page.md)。

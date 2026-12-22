@@ -438,6 +438,13 @@ def identify(s, g, op, observed):
             ends = [(k, q) for k, q in ends if k not in columns]
             require(len(ends) == 1, "外接管不唯一")
         elif kind == "terminal":
+            w, h = dimensions(box)
+            labels = [
+                q
+                for q in labels
+                if abs(center(q["bbox"])[1] - center(box)[1]) <= 1.7 * h
+                and box[0] - 0.2 * w <= center(q["bbox"])[0] <= box[2] + 0.2 * w
+            ]
             roles = {
                 m.group(1)
                 for label in labels

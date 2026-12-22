@@ -32,6 +32,8 @@ from runtime import union
 from vision import digest, read, save
 
 TOOLS = {
+    "inspect_route",
+    "line_map",
     "take_branch",
     "process_walk",
     "field_scan",
@@ -81,6 +83,7 @@ class Workspace:
         self.observed = set()
         self.walked = set()
         self.explored = set()
+        self.mapped = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -111,7 +114,11 @@ class Workspace:
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
-                if op["kind"] in ("discharge", "equip"):
+                if op["kind"] == "connect":
+                    from mapped_route import apply
+
+                    stage = apply(self.s, stage, op, self.mapped)
+                elif op["kind"] in ("discharge", "equip"):
                     from process_walk import apply
 
                     stage = apply(self.s, stage, op, self.explored)
@@ -204,6 +211,7 @@ class Workspace:
                 results.append("拒绝 " + str(e))
                 if isinstance(op, dict) and op.get("kind") in (
                     "equip",
+                    "connect",
                     "discharge",
                     "identify",
                     "revise",
@@ -211,6 +219,12 @@ class Workspace:
                     "branch",
                 ):
                     corrections[str(index)] = dict(item=op.get("item"), reason=str(e))
+                    if op["kind"] == "connect":
+                        from mapped_route import feedback as connection_feedback
+
+                        corrections[str(index)].update(
+                            connection_feedback(self.s, op, self.mapped)
+                        )
                     if type(op.get("item")) == int and op["item"] in self.observed:
                         from field_survey import atlas
 
@@ -276,6 +290,15 @@ class Workspace:
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name == "inspect_route":
+            from mapped_route import inspect_route
+
+            return inspect_route(self.s, self.image, args["lines"], self.mapped)
+        if name == "line_map":
+            from line_map import show
+
+            require(self.s.raw.get("adaptive", {}).get("fieldSurvey"), "需要拓扑原笔")
+            return show(self.s, self.image, self.mapped)
         if name == "take_branch":
             from process_walk import branch
 
@@ -671,6 +694,16 @@ def serve(root):
             if picture
             else dump(value)
         )
+
+    @server.tool()
+    def inspect_route(lines: list[int], why: str):
+        """自主选出从 blocks 到 frames 的完整管笔顺序，检查每个间断及流向，返回所选路径的局部原图。"""
+        return invoke("inspect_route", locals())
+
+    @server.tool()
+    def line_map(why: str):
+        """查看管笔坐标、接触对、箭头及间隔原图。自主选取泵至出口的管笔顺序后 draft，kind=connect，tag=位号，lines=有序管笔整数数组，via=按次序的非 touch 判读数组。"""
+        return invoke("line_map", locals())
 
     @server.tool()
     def take_branch(root: int, pen: int, side: str, why: str):

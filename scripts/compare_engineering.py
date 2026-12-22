@@ -33,6 +33,8 @@ def retained_edits(history):
             "try_measured",
             "part_map",
             "field_scan",
+            "inspect_route",
+            "line_map",
             "take_branch",
             "process_walk",
             "walk_line",
@@ -63,6 +65,7 @@ def retained_edits(history):
                     "branch",
                     "equip",
                     "discharge",
+                    "connect",
                 ):
                     continue
                 pens = (
@@ -75,9 +78,12 @@ def retained_edits(history):
                         "branch",
                         "equip",
                         "discharge",
+                        "connect",
                     )
                     else set()
                 )
+                if op["kind"] == "connect":
+                    pens.update(op["lines"])
                 if op["kind"] == "build":
                     for group in op.get("parts", {}).values():
                         pens.update(ids(str(group)))

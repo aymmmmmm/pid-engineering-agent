@@ -471,6 +471,12 @@ class Geometry:
             from field_survey import check_media
 
             check_media(self.s, keys, ports)
+            for port in ports:
+                layer = self.s.paths[number(port["source"])].get("layer") or ""
+                require(
+                    not re.search(r"EQUI.*PUMP|SHAFT", layer, re.I),
+                    "设备轴线不可充当外接管，请核对介质原笔",
+                )
             require(
                 tag
                 or roles.get("internal")

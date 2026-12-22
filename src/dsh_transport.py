@@ -281,6 +281,13 @@ class Gateway:
                 )
                 tools = {"mcp__pid__" + name for name in (required or {"submit"})}
         payload, image = convert(body, tools, left)
+        if (self.root / "submitted.json").exists():
+            payload["messages"].append(
+                dict(
+                    role="user",
+                    content="工程图提交已保存。工具已关闭。只返回一句非空中文说明提交状态和待核内容。",
+                )
+            )
         expected = next(
             (row["image"] for row in reversed(history) if row.get("image")), None
         )
@@ -300,6 +307,10 @@ class Gateway:
                 payload["messages"][-1]["content"] += (
                     " 试装未保留。先按 corrections 核对对象类别、部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
                 )
+                if "connect" in str(history[-1]["args"].get("ops", [])):
+                    payload["messages"][-1]["content"] += (
+                        " 已选管笔若连续且首尾正确，保留 lines 原顺序，调用 inspect_route 复查此前选择的管笔和间隔数量，再按 count 修正 via，禁止重复错误。"
+                    )
             if (
                 history
                 and history[-1]["tool"] == "field_scan"
@@ -321,6 +332,18 @@ class Gateway:
             if history and "mcp__pid__draft" in tools and not pending:
                 observed = history[-1]
                 data = observed["result"]
+                if (
+                    observed["tool"] == "line_map"
+                    and data.get("blocks")
+                    and data.get("frames")
+                ):
+                    payload["messages"][-1]["content"] += (
+                        " 从 blocks 键到 frames 键自行按 pairs 双向查找，核对箭头。立即调用 inspect_route，lines 填自主选出的全程管笔整数数组。"
+                    )
+                if observed["tool"] == "inspect_route" and "count" in data:
+                    payload["messages"][-1]["content"] += (
+                        f" 所选路线有 {data['count']} 个间隔或交点。现在 draft，kind=connect，tag 和 lines 保持，via 严格填 {data['count']} 个判读值，逐项按 review 和拼图判别，禁止多填。"
+                    )
                 if observed["tool"] == "process_walk" and "root" in data:
                     if data["junction"]:
                         hint = "到分支先用 take_branch 在本起点选择主管原笔和方向。用实见接续框编号，不能把主管当出口。"

@@ -39,6 +39,10 @@ def active_lines(sheet, objects):
         from process_walk import verified_lines
 
         lines = lines + verified_lines(sheet, objects, lines)
+    if any(o.get("connection") for o in objects):
+        from mapped_route import verified_lines
+
+        lines = lines + verified_lines(sheet, objects, lines)
     for o in objects:
         if o.get("fieldRoute"):
             from field_survey import route

@@ -64,13 +64,24 @@ def rebuild(s, objects):
             and (
                 first.get("role") == "in"
                 or first["kind"] == "tank"
-                or (first["kind"] == "pump" and first.get("discharge"))
+                or (
+                    first["kind"] == "pump"
+                    and (
+                        first.get("discharge")
+                        or first.get("approvedOrder") == route["order"]
+                        and first.get("connection")
+                    )
+                )
             )
             and (last.get("role") == "out" or last["kind"] == "tank")
         ):
             # 回流可以进入工艺关系，但重复经过同一接点的走法不再算作另一条输送路线。
             points = [tuple(pt) for part in route["points"] for pt in part]
             if len(set(points)) == len(points):
+                if first.get("connection"):
+                    if route["order"] != first["approvedOrder"]:
+                        continue
+                    route = dict(route, inferences=first["assumptions"])
                 delivery.append(route)
     return clean(
         dict(
