@@ -107,7 +107,8 @@ def ports_graph(objs, lines):
             )
             k = walk[-1]
             if (
-                objs[k]["kind"] not in ("basin", "valve", "pump", "meter", "filter")
+                objs[k]["kind"]
+                not in ("basin", "valve", "pump", "meter", "filter", "reducer")
                 or len(objs[k]["ports"]) != 2
             ):
                 continue

@@ -93,6 +93,34 @@ def component(kind, body, word=None):
     )
 
 
+def round_frame(p, eps):
+    """四段四分之一圆弧，端点和控制点都须符合圆形。"""
+    xy = points(p)
+    if len(xy) != 13 or p["commands"].count("C") != 4 or dist(xy[0], xy[-1]) > eps:
+        return False
+    x, y = center(p["bbox"])
+    w, h = dimensions(p["bbox"])
+    if abs(w - h) > eps or w < 8 * eps:
+        return False
+    radius = w / 2
+    endpoints = [(x + radius, y), (x, y + radius), (x - radius, y), (x, y - radius)]
+    for order in (endpoints, endpoints[::-1]):
+        for shift in range(4):
+            vertices = order[shift:] + order[:shift]
+            expected = [vertices[0]]
+            for (u, v), (a, b) in zip(vertices, vertices[1:] + vertices[:1]):
+                expected.extend(
+                    [
+                        (u + 0.552285 * (a - x), v + 0.552285 * (b - y)),
+                        (a + 0.552285 * (u - x), b + 0.552285 * (v - y)),
+                        (a, b),
+                    ]
+                )
+            if all(dist(a, b) < eps for a, b in zip(expected, xy)):
+                return True
+    return False
+
+
 def drive(s, g, owner, pens, eps):
     pump = by_id(g).get(owner)
     require(pump and pump["kind"] == "pump", "必须指定已有泵编号")
@@ -102,19 +130,21 @@ def drive(s, g, owner, pens, eps):
         ),
         "泵已有电机",
     )
-    require(len(pens) == 2, "电机须提交方框与轴两笔")
-    stem, frame = sorted(pens, key=lambda p: len(segment(p)))
+    require(len(pens) == 2, "电机须提交闭合框与轴两笔")
+    stem, frame = sorted(pens, key=lambda p: len(segment(p)) != 2)
+    circular = round_frame(frame, eps)
     vs = segment(frame)
     w, h = dimensions(frame["bbox"])
     require(
-        len(vs) == 5
+        circular
+        or len(vs) == 5
         and vs[0] == vs[-1]
         and len(set(vs)) == 4
         and 0.8 * h < w < 1.25 * h
         and all(
             min(abs(a - b) for a, b in zip(u, v)) < eps for u, v in zip(vs, vs[1:])
         ),
-        "电机框不是闭合方框",
+        "电机框不是闭合方框或圆框",
     )
     word = label(s, g, frame["bbox"], "M")
     line = segment(stem)
@@ -134,6 +164,8 @@ def drive(s, g, owner, pens, eps):
 
     def hits(o):
         for pid in o["paths"]:
+            if circular and on_shell(s.paths[number(pid)], end, eps):
+                return True
             vs = segment(s.paths[number(pid)])
             if any(
                 abs(y - end[1]) < eps

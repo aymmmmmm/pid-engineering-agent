@@ -246,10 +246,15 @@ def extend(s, recognition, lines, eps):
             from overlay import overlay
 
             result = overlay(s, lines, eps)
+        if not result:
+            from diagram_lines import diagram_network
+
+            result = diagram_network(s, bodies, lines, eps)
     except ValueError as exc:
         recognition["networkReview"] = str(exc)
         return
     if result:
         recognition["network"] = result
         new = {e["id"] for e in result["lines"]}
+        new.update(k for e in result["lines"] for k in e.get("markers", []))
         s.lines = [e for e in s.lines if e["id"] not in new] + result["lines"]

@@ -56,6 +56,14 @@ def review(s, g):
         from adaptive_lines import merge
 
         stage = rebuild_all(s, merge(s, stage, attempts))
+        from diagram_taps import annotate
+
+        objects, additions = annotate(s, stage)
+        if additions or objects != stage["objects"]:
+            attempts.extend(
+                dict(kind=o["kind"], id=o["id"], kept=True) for o in additions
+            )
+            stage = rebuild_all(s, objects + additions)
     return stage, attempts
 
 

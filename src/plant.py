@@ -64,7 +64,10 @@ def rebuild(s, objects):
             and (first.get("role") == "in" or first["kind"] == "tank")
             and (last.get("role") == "out" or last["kind"] == "tank")
         ):
-            delivery.append(route)
+            # 回流可以进入工艺关系，但重复经过同一接点的走法不再算作另一条输送路线。
+            points = [tuple(pt) for part in route["points"] for pt in part]
+            if len(set(points)) == len(points):
+                delivery.append(route)
     return clean(
         dict(
             objects=objects,

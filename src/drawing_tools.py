@@ -78,7 +78,9 @@ class Page:
                 continue
             x, y, b, c = o["bbox"]
             faces = [[x, (y + c) / 2], [b, (y + c) / 2]]
-            if o.get("form") == "overlay":
+            if o.get("form") in ("overlay", "inline") and o.get("evidence", {}).get(
+                "faces"
+            ):
                 faces = o["evidence"]["faces"]
             touches = [
                 sorted(

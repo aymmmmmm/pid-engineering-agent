@@ -36,7 +36,8 @@ def config(out):
                     dict(
                         id=MODEL,
                         name=MODEL,
-                        contextWindow=131072,
+                        # 密集图 36 轮可能在提交前就累积超过 6.5 万输入 token。
+                        contextWindow=262144,
                         maxTokens=2400,
                         inputModalities=["text", "image"],
                     )

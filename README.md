@@ -10,6 +10,8 @@
 
 追踪有分支的工艺管线可对本地转换或 DSH 使用 `--topology`，已包含 `--adaptive`。详见[管口、分支与页内路线核对](docs/topology.md)。
 
+同一项目的相邻图纸可以用 [trace_pages.py](scripts/trace_pages.py) 按接续号、图号和方向串联。参见 [Port Orchard 跨页路径、首次盲测和复测](docs/cross-page.md)。
+
 DSH 可以按原笔补录泵驱动和取压支路，检查主管上漏画的带位号阀门。参见[选笔、修复与自主发现核对](docs/agent-branches.md)。从已修改图继续核查可使用 `run_dsh.py --topology --start 上次输出目录/final.json`。
 
 ## 快速运行

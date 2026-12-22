@@ -522,7 +522,7 @@ def serve(root):
 
     @server.tool()
     def trace(why: str):
-        """重新追踪正式图的介质路线、实际端口、折点和未决项。"""
+        """重新追踪正式图的介质路线、实际端口、折点和未决项。只传 why，不接受 target。"""
         return invoke("trace", locals())
 
     @server.tool()

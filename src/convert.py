@@ -53,7 +53,7 @@ def convert(
         json.dumps(graph, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     width, height = raw["width"], raw["height"]
-    body = commands(drawing, graph, [0, 0, width, height])
+    body = commands(sheet if adaptive else drawing, graph, [0, 0, width, height])
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">{body}</svg>'
     (directory / "reconstructed.svg").write_text(svg, encoding="utf-8")
     return graph
