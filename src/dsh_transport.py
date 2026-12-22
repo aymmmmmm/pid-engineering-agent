@@ -271,7 +271,7 @@ class Gateway:
                 }
                 if not pending:
                     tools = tools - {"mcp__pid__decide"}
-            if left <= reserve + 2:
+            if left <= reserve + 4:
                 required = (
                     {"decide"}
                     if pending
@@ -290,6 +290,16 @@ class Gateway:
             payload["messages"][-1]["content"] += (
                 f" 提交前需复核整区{zones}，草稿待处理={pending}，需重新追踪={trace}，需重新测量={measure}。未归属圆圈数 {check['freeMarks']}，含义待查。"
             )
+            if (
+                history
+                and isinstance(history[-1]["result"], dict)
+                and history[-1]["result"].get("corrections")
+                and not pending
+                and "mcp__pid__draft" in tools
+            ):
+                payload["messages"][-1]["content"] += (
+                    " 试装未保留。先按 corrections 核对外壳、拆出的部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
+                )
             if repeated and repeated not in tools:
                 payload["messages"][-1]["content"] += (
                     " 连续查询或试改重复，本轮请改用其他工具。可以局部放大，或核对候选和正式版。"

@@ -172,13 +172,24 @@ def trace(s, regions=()):
             previous = (e["pen"], b, axis)
         return False
 
-    return [
+    candidates = [
         r
         for r in runs
         if (r["width"] in supported or any(w in supported for w in r.get("widths", [])))
         and not parallel(r)
         and long_enough(r)
     ]
+
+    if getattr(s, "raw", {}).get("adaptive", {}).get("ownership"):
+        from sheet_regions import annotations
+
+        excluded = annotations(s, candidates)
+        s.rejected_runs = [
+            dict(reason=why, segments=candidates[i]["segments"])
+            for i, why in excluded.items()
+        ]
+        return [r for i, r in enumerate(candidates) if i not in excluded]
+    return candidates
 
 
 def records(s, g):

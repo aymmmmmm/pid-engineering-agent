@@ -1,6 +1,7 @@
 """每个 DSH 会话仅操作启动时指定的一张图。"""
 
 import sys
+import json
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
@@ -72,6 +73,7 @@ class Workspace:
         self.views = {}
         self.seen = set()
         self.failed_creations = set()
+        self.failed_builds = set()
         self.trial_image = None
         self.choices = {}
         self.proposed = []
@@ -98,11 +100,23 @@ class Workspace:
         require(not d.draft and 1 <= len(ops) <= 40, "请先处理已有草稿，每批1至40项")
         stage = d.g
         results = []
-        for op in ops:
+        corrections = {}
+        repair = self.s.raw.get("adaptive", {}).get("ownership")
+        for index, op in enumerate(ops):
             try:
                 if op["kind"] == "build":
                     from part_graph import geometry
 
+                    if repair:
+                        key = (
+                            d.version,
+                            json.dumps(op, sort_keys=True),
+                            len(self.seen),
+                        )
+                        require(
+                            key not in self.failed_builds,
+                            "试装已拒绝，请按 corrections 调整部件，不要重复",
+                        )
                     obj = geometry(self.s).build(
                         op, self.seen, occupied(stage), stage["objects"]
                     )
@@ -141,14 +155,30 @@ class Workspace:
                 results.append("试装")
             except (ValueError, KeyError, TypeError, IndexError) as e:
                 results.append("拒绝 " + str(e))
+                if (
+                    repair
+                    and isinstance(op, dict)
+                    and op.get("kind") in ("build", "motor", "create")
+                    and len(corrections) < 4
+                ):
+                    from ownership import feedback
+                    from part_graph import geometry
+
+                    if op["kind"] == "build":
+                        self.failed_builds.add(key)
+                    corrections[str(index)] = feedback(
+                        geometry(self.s), op, occupied(stage), self.seen
+                    )
+        details = {"corrections": corrections} if corrections else {}
         if stage == d.g:
-            return dict(results=results, draft=False), None
+            return dict(results=results, draft=False, **details), None
         # 只把可重算的工程字段交给 Desk，审查状态单独保存。
         picture = self.preview(rebuild_all(self.s, stage["objects"]))
         changed = [k for k, o in by_id(stage).items() if o != by_id(d.g).get(k)]
         return dict(
             results=results,
             draft=True,
+            **details,
             changed=changed,
             **(
                 {
@@ -560,7 +590,7 @@ def serve(root):
 
     @server.tool()
     def part_map(rect: list[float], why: str, offset: int = 0):
-        """查看未归属轮廓及接触关系，rect 为全图百分比。shells 的键是外壳原笔号，box 是 PDF 点，ends 为外接线笔号到接点，labels 为对齐文字，P 为内部字形笔号，drives 为电机框与轴。每次最多36个。需要自己判断设备类别、端口方向与部件归属。"""
+        """assemblies 提供有驱动的多部件实接分组，lines 为两端笔号，equipment 是按位号匹配的设备表类别。查看未归属轮廓及接触关系，rect 为全图百分比。shells 的键是外壳原笔号，box 是 PDF 点，ends 为外接线笔号到接点，labels 为对齐文字，P 为内部字形笔号，drives 为电机框与轴。每次最多36个。需要自己判断设备类别、端口方向与部件归属。"""
         return invoke("part_map", locals())
 
     @server.tool()
@@ -590,7 +620,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

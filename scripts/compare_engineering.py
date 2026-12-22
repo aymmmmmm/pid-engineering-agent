@@ -19,6 +19,12 @@ def retained_edits(history):
     versions = [[]]
     pending = []
     for step, row in enumerate(history, 1):
+        if (
+            step > 1
+            and isinstance(history[step - 2]["result"], dict)
+            and history[step - 2]["result"].get("corrections")
+        ):
+            prior.add("corrections")
         tool, args, result = row["tool"], row["args"], row["result"]
         if tool in (
             "measure",

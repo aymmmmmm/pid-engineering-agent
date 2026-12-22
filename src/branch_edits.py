@@ -132,6 +132,25 @@ def drive(s, g, owner, pens, eps):
     )
     require(len(pens) == 2, "电机须提交闭合框与轴两笔")
     stem, frame = sorted(pens, key=lambda p: len(segment(p)) != 2)
+    profile = pump.get("evidence", {}).get("drive")
+    if profile:
+        require(
+            [number(frame["id"]), number(stem["id"])] == profile, "轴和电机不属于此泵"
+        )
+        word = label(s, g, frame["bbox"], "M")
+        from part_graph import geometry
+        from ownership import plan
+
+        row = plan(geometry(s)).get(number(pump["id"]))
+        require(row and row["drive"] == profile, "驱动与原图不一致")
+        a, b = sorted(segment(stem), key=lambda p: dist(p, center(frame["bbox"])))
+        o = component("motor", [frame], word)
+        o.update(
+            peer=pump["id"],
+            contacts=[dict(path=stem["id"], point=a, end=b)],
+            process=False,
+        )
+        return [o]
     circular = round_frame(frame, eps)
     vs = segment(frame)
     w, h = dimensions(frame["bbox"])

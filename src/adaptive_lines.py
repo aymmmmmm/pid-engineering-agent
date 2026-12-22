@@ -84,6 +84,12 @@ def direct(sheet, bodies, lines, e, eps):
 def analyze(sheet):
     symbols = Symbols(sheet)
     bodies = symbols.detect()
+    if sheet.raw["adaptive"].get("ownership"):
+        from sheet_regions import note_frame
+
+        bodies = [
+            o for o in bodies if o["kind"] != "tank" or not note_frame(sheet, o["bbox"])
+        ]
     lines = list(strokes(sheet, symbols.scale))
     long = [e for e in lines if dist(e["a"], e["b"]) >= 12 * symbols.scale]
     width = median([e["width"] for e in long]) if long else None

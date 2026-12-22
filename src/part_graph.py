@@ -115,6 +115,10 @@ class Geometry:
         self.eps = self.span / 7000
         self.regions = getattr(s, "excluded_regions", [])
         self.labels = list(labels(s))
+        self.ownership = s.raw["adaptive"].get("ownership", False)
+        from ownership import equipment_names
+
+        self.names = equipment_names(self) if self.ownership else {}
         self.edges = {}
         self.closed = {}
         self.tips = defaultdict(list)
@@ -231,6 +235,15 @@ class Geometry:
                 result["P"] = glyph[0]
         if tags:
             result["labels"] = [t[0] for t in tags]
+        if tags and self.ownership:
+            names = {
+                t: self.names[t][0][0]
+                for t, b, ids in tags
+                if len(self.names.get(t, [])) == 1
+                and not set(ids).intersection(self.names[t][0][1])
+            }
+            if names:
+                result["equipment"] = names
         if drives:
             result["drives"] = drives
         if p.get("layer"):
@@ -253,6 +266,7 @@ class Geometry:
             rows.append((k, r))
         rows.sort(
             key=lambda item: (
+                not bool(item[1].get("equipment")),
                 not bool(item[1].get("drives") or item[1].get("P")),
                 not bool(item[1].get("labels") and item[1]["ends"]),
                 len(item[1]["ends"]) != 2,
@@ -267,6 +281,16 @@ class Geometry:
                 seen.add(r["P"])
             for pair in r.get("drives", []):
                 seen.update(pair)
+        if self.ownership:
+            from ownership import hints
+
+            groups, extra = hints(self, box, used, offset)
+            return dict(
+                assemblies=groups,
+                pens=sorted(seen | extra),
+                shells=shown,
+                total=len(rows),
+            )
         return dict(pens=sorted(seen), shells=shown, total=len(rows))
 
     def join(self, keys):
@@ -298,9 +322,18 @@ class Geometry:
 
         kind = op["type"]
         require(
-            kind in ("pump", "tank", "meter", "instrument", "valve"), "不支持的对象类别"
+            kind in ("pump", "tank", "meter", "instrument", "valve")
+            or self.ownership
+            and kind in ("aerator", "blower"),
+            "不支持的对象类别",
         )
         keys = expand(str(op["pens"]))
+        if self.ownership:
+            from ownership import plan, assemble, members
+
+            for r in plan(self).values():
+                if set(keys).intersection(members(r) + r["drive"]):
+                    return assemble(self, r, op, seen, used, objects)
         parts = op.get("parts", {})
         require(
             isinstance(parts, dict) and set(parts) <= {"internal", "support", "nozzle"},
@@ -333,7 +366,22 @@ class Geometry:
                         < 1.5 * max(dimensions(box)),
                         "附属件必须实际接触外壳",
                     )
-        labels = [q for q in self.aligned(box) if category(q[0]) == kind]
+        labels = []
+        for q in self.aligned(box):
+            names = self.names.get(q[0], [])
+            known = len(names) == 1 and not set(q[2]).intersection(names[0][1])
+            if known and contains(box, *center(q[1])):
+                require(
+                    kind == names[0][0],
+                    "设备表中的类型为 " + names[0][0] + "，位号 " + q[0],
+                )
+            if (names[0][0] if known else category(q[0])) == kind:
+                labels.append(q)
+        if kind in ("aerator", "blower"):
+            require(
+                len(labels) == 1 and len(self.names.get(labels[0][0], [])) == 1,
+                "缺少唯一设备表名称与位号",
+            )
         tag = op.get("tag", "")
         if tag:
             require(
@@ -417,6 +465,8 @@ class Geometry:
                 ),
                 "驱动轴不可当作管口",
             )
+        if self.ownership and kind in ("valve", "meter", "tank", "instrument"):
+            require(tag, "缺少独立类别证据，不能仅凭两个接点认定设备")
         require(tag or len(ports) == 2, "未关联位号的对象需要两个独立实接管口")
         require(kind != "pump" or len(ports) == 2, "泵需要进出两个管口")
         require(
@@ -434,6 +484,8 @@ class Geometry:
             parts=dict(shell=keys, **roles),
             portBasis="selected",
         )
+        if tag and len(self.names.get(tag, [])) == 1:
+            obj["evidence"]["scheduleWords"] = self.names[tag][0][1]
         return dict(
             obj,
             paths=[self.s.paths[k]["id"] for k in body],
@@ -476,6 +528,10 @@ def program_parts(s, g):
     geo = geometry(s)
     taken = occupied(g)
     objects = g["objects"].copy()
+    if geo.ownership:
+        from ownership import automatic
+
+        automatic(geo, g, objects, taken)
     for k, p in geo.closed.items():
         if k in taken or re.search(NON_PROCESS, p.get("layer", ""), re.I):
             continue

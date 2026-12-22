@@ -124,6 +124,11 @@ def engineering_index(s, g):
         **({"interpretations": interpreted} if interpreted else {}),
         **network(s, g),
         **(
+            {"excludedLines": s.rejected_runs}
+            if getattr(s, "rejected_runs", [])
+            else {}
+        ),
+        **(
             {"excludedTables": s.excluded_regions}
             if getattr(s, "excluded_regions", [])
             else {}

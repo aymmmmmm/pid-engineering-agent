@@ -85,3 +85,114 @@ def excluded(box, regions):
     return any(
         contains(area, *box[:2]) and contains(area, *box[2:]) for area in regions
     )
+
+
+def note_frame(s, box):
+    """说明框左上有标题，框内有多行普通文字。"""
+    x, y, u, b = box
+    if min(u - x, b - y) < max(s.box) * 0.04:
+        return False
+    from runtime import center
+
+    texts = [w for w in s.words.values() if contains(box, *center(w["bbox"]))]
+    return len(texts) > 8 and any(
+        w["text"].upper().rstrip(":") in ("NOTES", "LEGEND", "REMARKS")
+        and w["bbox"][0] < x + 0.33 * (u - x)
+        and w["bbox"][1] < y + 0.18 * (b - y)
+        for w in texts
+    )
+
+
+def annotations(s, runs):
+    """用尺寸文字和投影线、分图标题或仪表圆框核对独立直线。"""
+    from runtime import center, dimensions
+    import re
+
+    straight = {}
+    for i, r in enumerate(runs):
+        if r["turns"] or r["branches"] or len(r["tips"]) != 2:
+            continue
+        a, b = sorted(r["tips"])
+        vertical = abs(a[0] - b[0]) < abs(a[1] - b[1])
+        if vertical:
+            a, b = sorted(r["tips"], key=lambda p: p[1])
+        straight[i] = (vertical, *a, *b)
+    drop = {}
+    words = list(s.words.values())
+    for i, (vertical, x, y, u, b) in straight.items():
+        for word in words:
+            text = word["text"].upper()
+            rect = word["bbox"]
+            cx, cy = center(rect)
+            w, h = dimensions(rect)
+            if not w or not h:
+                continue
+            if (
+                not vertical
+                and text
+                in {
+                    "P&ID",
+                    "DIAGRAM",
+                    "MECHANICAL",
+                    "STATION",
+                    "SCHEMATIC",
+                    "DETAIL",
+                    "SECTION",
+                    "PLAN",
+                }
+                and x <= cx <= u
+                and -0.2 * h < y - rect[3] < 0.32 * h
+            ):
+                row = [
+                    q
+                    for q in words
+                    if x <= center(q["bbox"])[0] <= u
+                    and abs(center(q["bbox"])[1] - cy) < 0.3 * h
+                ]
+                if sum(dimensions(q["bbox"])[0] for q in row) > 0.21 * (u - x) or (
+                    text == "P&ID" and abs(rect[0] - x) < h * 0.25
+                ):
+                    drop[i] = "标题下划线"
+            if re.fullmatch(r"\d+(?:\.\d+)?['′](?:-?\d+[\"])?", text):
+                if (
+                    vertical
+                    and abs(cx - x) < w * 0.8
+                    and abs(cy - (y + b) / 2) < 0.12 * (b - y)
+                    and b - y > 6 * h
+                ):
+                    drop[i] = "竖向尺寸"
+                if (
+                    not vertical
+                    and abs(cx - (x + u) / 2) < 0.1 * (u - x)
+                    and 0 < y - cy < 1.5 * h
+                    and u - x > 6 * w
+                ):
+                    ends = [
+                        [
+                            j
+                            for j, (v, a, c, d, e) in straight.items()
+                            if v
+                            and abs(a - end) < h
+                            and min(abs(c - y), abs(e - y)) < h
+                        ]
+                        for end in (x, u)
+                    ]
+                    if all(len(side) == 1 for side in ends) and ends[0] != ends[1]:
+                        drop[i] = "水平尺寸"
+                        for side in ends:
+                            drop[side[0]] = "尺寸界线"
+            if (
+                vertical
+                and re.fullmatch(r"(?:LS|LA|PS|TS|FS)[HLMA]{1,3}", text)
+                and abs(cx - x) < h * 0.2
+                and 0 < y - cy < 1.75 * h
+            ):
+                if any(
+                    "C" in p["commands"]
+                    and contains(p["bbox"], cx, cy)
+                    and abs(p["bbox"][3] - y) < 0.1 * h
+                    and max(dimensions(p["bbox"])) < 3 * h
+                    for p in s.paths.values()
+                ):
+                    drop[i] = "仪表引线"
+    return drop
