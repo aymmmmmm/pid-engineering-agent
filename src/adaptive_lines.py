@@ -159,7 +159,9 @@ def analyze(sheet):
             if not any(p.get("layer") for p in sheet.paths.values()):
                 from pipe_runs import trace as trace_runs
 
-                result["pipeRuns"] = trace_runs(sheet)
+                result["pipeRuns"] = trace_runs(
+                    sheet, getattr(sheet, "excluded_regions", [])
+                )
             from composite import automatic as compound
 
             tags = {o["tag"] for o in result["bodies"]}

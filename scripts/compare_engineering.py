@@ -20,9 +20,13 @@ def retained_edits(history):
     pending = []
     for step, row in enumerate(history, 1):
         tool, args, result = row["tool"], row["args"], row["result"]
-        if tool in ("measure", "audit_labels", "inspect", "try_measured") or (
-            tool == "zoom" and not args.get("raw")
-        ):
+        if tool in (
+            "measure",
+            "audit_labels",
+            "inspect",
+            "try_measured",
+            "part_map",
+        ) or (tool == "zoom" and not args.get("raw")):
             prior.add(tool)
         if not isinstance(result, dict) or "rejected" in result:
             continue
@@ -42,9 +46,14 @@ def retained_edits(history):
                     "motor",
                     "splice",
                     "create",
+                    "build",
                 ):
                     continue
-                pens = ids(op["pens"])
+                pens = set(ids(str(op["pens"])))
+                if op["kind"] == "build":
+                    for group in op.get("parts", {}).values():
+                        pens.update(ids(str(group)))
+                    pens.update(op[k] for k in ("in", "out") if type(op.get(k)) == int)
                 pending.append(
                     dict(
                         step=step,

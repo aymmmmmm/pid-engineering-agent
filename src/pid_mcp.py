@@ -32,6 +32,7 @@ from vision import digest, read, save
 
 TOOLS = {
     "raw_outlines",
+    "part_map",
     "audit_labels",
     "read_area",
     "inspect_object",
@@ -99,7 +100,14 @@ class Workspace:
         results = []
         for op in ops:
             try:
-                if op["kind"] == "create":
+                if op["kind"] == "build":
+                    from part_graph import geometry
+
+                    obj = geometry(self.s).build(
+                        op, self.seen, occupied(stage), stage["objects"]
+                    )
+                    stage = rebuild_all(self.s, stage["objects"] + [obj])
+                elif op["kind"] == "create":
                     from outline_objects import create
 
                     key = (str(op.get("type")), str(op.get("pens")), str(op.get("tag")))
@@ -150,7 +158,7 @@ class Workspace:
                         if k not in by_id(d.g)
                     ]
                 }
-                if any(op["kind"] == "create" for op in ops)
+                if any(op["kind"] in ("create", "build") for op in ops)
                 else {}
             ),
             **attachments(stage),
@@ -172,6 +180,15 @@ class Workspace:
         d = self.d
         require(not d.finished, "该图已提交")
         require(args["why"].strip(), "请说明依据")
+        if name == "part_map":
+            from part_graph import geometry
+
+            d.decide(dict(tool="zoom", rect=args["rect"], why=args["why"]))
+            offset = args["offset"]
+            require(type(offset) == int and offset >= 0, "offset 应为非负整数")
+            data = geometry(self.s).browse(d.box, occupied(d.current), offset)
+            self.seen.update(data["pens"])
+            return data, self.render(d.box)
         if name == "raw_outlines":
             from outline_objects import ungrouped
 
@@ -542,6 +559,11 @@ def serve(root):
         return invoke("inspect", locals())
 
     @server.tool()
+    def part_map(rect: list[float], why: str, offset: int = 0):
+        """查看未归属轮廓及接触关系，rect 为全图百分比。shells 的键是外壳原笔号，box 是 PDF 点，ends 为外接线笔号到接点，labels 为对齐文字，P 为内部字形笔号，drives 为电机框与轴。每次最多36个。需要自己判断设备类别、端口方向与部件归属。"""
+        return invoke("part_map", locals())
+
+    @server.tool()
     def raw_outlines(rect: list[float], why: str, linear_only: bool = False):
         """按全页百分比查未占用的大轮廓原笔，pens 为笔号对应的 PDF 左上右下坐标、顶点数及可用的图层。组合建图时不要开启 linear_only。Ⅱ 表示一笔两条竖线，□ 为矩形，折为折线，— 为短横线，○ 为曲线轮廓。texts 为独立的文字框坐标和各次读数。"""
         return invoke("raw_outlines", locals())
@@ -568,7 +590,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """按原笔自主试改。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

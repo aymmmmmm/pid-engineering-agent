@@ -54,6 +54,11 @@ class Page:
         self.words = {
             number(t["id"]): t for t in raw["texts"] if t["source"] == "PDF text"
         }
+        self.excluded_regions = []
+        if raw.get("adaptive", {}).get("parts"):
+            from sheet_regions import tables
+
+            self.excluded_regions = list(tables(self))
         _, self.lines = infrastructure(raw)
         if raw.get("adaptive") and not raw.get("independentStart"):
             from adaptive_lines import analyze

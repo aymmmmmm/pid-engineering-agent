@@ -123,6 +123,11 @@ def engineering_index(s, g):
     return dict(
         **({"interpretations": interpreted} if interpreted else {}),
         **network(s, g),
+        **(
+            {"excludedTables": s.excluded_regions}
+            if getattr(s, "excluded_regions", [])
+            else {}
+        ),
         objects={
             k: dict(
                 kind=o["kind"],
@@ -131,6 +136,14 @@ def engineering_index(s, g):
                 bbox=o["bbox"],
                 pens=list(map(number, o["paths"])),
                 ports=o["ports"],
+                **(
+                    {
+                        "parts": o["evidence"]["parts"],
+                        "portBasis": o["evidence"]["portBasis"],
+                    }
+                    if o.get("form") == "assembly"
+                    else {}
+                ),
                 **(
                     {"future": o["evidence"]["future"]}
                     if "future" in o.get("evidence", {})
