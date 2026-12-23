@@ -154,6 +154,31 @@ def verify(root):
                 read(root / "knowledge.json") == read(work / "knowledge.json"),
                 "项目知识与操作回放不符",
             )
+        if "heldOut" in status.get("project", {}):
+            from project_learning import STUDY_TOOLS
+
+            require(
+                set(status["availableTools"]) == STUDY_TOOLS
+                and idx == len(history)
+                and history[-1]["tool"] == "seal"
+                and read(work / "submitted.json") == read(root / "submitted.json"),
+                "学习记录不完整",
+            )
+            hidden = status["project"]["heldOut"]
+            require(
+                all(
+                    ref["page"] != hidden and ref["tool"] == "plate"
+                    for item in session.book.memory["history"]
+                    for ref in item["evidence"]
+                ),
+                "引用留出页",
+            )
+            return dict(
+                requests=len(calls),
+                actions=idx,
+                distinctImages=len(sent),
+                rules=len(session.book.current()),
+            )
         require(
             idx == len(history) and session.d.finished and not session.missing(),
             "缺少提交或复核范围不全",

@@ -10,6 +10,8 @@
 
 追踪有分支的工艺管线可对本地转换或 DSH 使用 `--topology`，已包含 `--adaptive`。详见[管口、分支与页内路线核对](docs/topology.md)。
 
+[项目图册预学习、跨页复用和持续修订](docs/project-transfer.md)记录了 Palm Coast、Seaside 的研发结果，North Cultus、Chino Valley 的四种输入对照，以及两处新增泵出口的无模型复核。
+
 [从原笔补建管段和双向追踪](docs/bidirectional.md)记录了三张研发图的管口恢复、反查和自主纠错，以及 Palm Coast 和 Seaside 的跨项目盲测。
 
 [项目知识用于原笔建图、复合部件和路线追踪](docs/compound-recovery.md)记录了 Saco、San Diego 的研发结果，以及三个新项目的单页和图册对照。

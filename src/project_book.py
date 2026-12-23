@@ -10,9 +10,17 @@ import pymupdf as fitz
 from commit_raw import require
 from vision import read, save, digest
 
-BOOK_TOOLS = {"catalog", "plate", "patterns", "learn", "recall"}
+BOOK_TOOLS = {
+    "compare_views",
+    "catalog",
+    "atlas",
+    "plate",
+    "patterns",
+    "learn",
+    "recall",
+}
 KEYWORDS = re.compile(
-    r"LEGEND|SYMBOLOGY|SYMBOLS|ABBREVIATIONS|P\s*&\s*ID|INSTRUMENTATION DIAGRAM|图例|符号|仪表流程",
+    r"LEGEND|SYMBOLOGY|SYMBOLS|ABBREVIATIONS|P\s*&\s*ID|INSTRUMENTATION DIAGRAM|PROCESS & INSTRUMENTATION|图例|符号|仪表流程",
     re.I,
 )
 
@@ -41,6 +49,17 @@ def attach(root, pdf, page, book=None, sheet=None, prior=None):
         memory = read(prior)
         require(book and memory["book"] == conf["book"], "不能跨图册导入项目知识")
         check_memory(memory, conf)
+        if "heldOut" in memory:
+            require(
+                memory["heldOut"] == target
+                and memory["history"]
+                and all(
+                    e["page"] != target and e["tool"] == "plate"
+                    for r in memory["history"]
+                    for e in r["evidence"]
+                ),
+                "需提供排除此目标页的原始学习结果",
+            )
         save(root / "prior.json", memory)
         conf["prior"] = digest((root / "prior.json").read_bytes())
     shutil.copyfile(source, root / "book.pdf")
@@ -98,7 +117,9 @@ def lookup(rows, target, query, offset):
             info["context"] = text[max(0, pos - 38) : pos + 100]
         pid = bool(
             re.search(
-                r"P\s*&\s*ID|INSTRUMENTATION DIAGRAM|仪表流程", row["title"], re.I
+                r"P\s*&\s*ID|INSTRUMENTATION DIAGRAM|PROCESS & INSTRUMENTATION|仪表流程",
+                row["title"],
+                re.I,
             )
         )
         legend = bool(
@@ -145,12 +166,48 @@ def show_page(path, page, rect):
         png = p.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=box).tobytes("png")
         words = p.get_text("words", clip=box * p.derotation_matrix)
         text = " ".join(v[4] for v in words)
+        ocr = False
+        if not text.strip():
+            from shutil import which
+            import subprocess
+
+            if which("tesseract"):
+                try:
+                    proc = subprocess.run(
+                        ["tesseract", "stdin", "stdout", "--psm", "11"],
+                        input=png,
+                        capture_output=True,
+                        timeout=20,
+                    )
+                    if proc.returncode == 0:
+                        text = proc.stdout.decode(errors="replace").strip()
+                        ocr = bool(text)
+                except subprocess.TimeoutExpired:
+                    pass
         notes = re.findall(
             r".{0,24}(?:REFER TO|LEGEND|TAGS? ASSOCIATED|PREFIX|图例).{0,160}",
             text,
             re.I,
         )
-        return dict(page=page, rect=rect, text=text[:1150], notes=notes[:5]), png
+        from PIL import Image, ImageChops
+        from io import BytesIO
+
+        rgb = Image.open(BytesIO(png)).convert("RGB")
+        r, g, b = rgb.split()
+        color = any(
+            ImageChops.difference(x, y).getextrema()[1] > 24
+            for x, y in ((r, g), (g, b), (r, b))
+        )
+        legend = bool(re.search(r"LEGEND|SYMBOLOGY|SYMBOLS|图例|符号", text, re.I))
+        return dict(
+            page=page,
+            rect=rect,
+            text=text[:1150],
+            notes=notes[:5],
+            ocr=ocr,
+            originalColor=color,
+            legendText=legend,
+        ), png
 
 
 class Book:
@@ -160,15 +217,25 @@ class Book:
         self.path = root / "book.pdf"
         require(digest(self.path.read_bytes()) == self.conf["book"], "原册摘要不符")
         self.index = None
-        self.memory = dict(book=self.conf["book"], history=[])
+        self.memory = dict(
+            book=self.conf.get("sourceBook", self.conf["book"]), history=[]
+        )
+        self.imported = {}
+        if "heldOut" in self.conf:
+            self.memory.update(
+                heldOut=self.conf["heldOut"], studyBook=self.conf["book"]
+            )
         if "prior" in self.conf:
             prior = root / "prior.json"
             require(
                 digest(prior.read_bytes()) == self.conf["prior"], "项目知识来源已变更"
             )
             self.memory = read(prior)
+            if "heldOut" in self.memory:
+                self.memory["learnedWithout"] = self.memory.pop("heldOut")
             require(self.memory["book"] == self.conf["book"], "项目不符")
             check_memory(self.memory, self.conf)
+            self.imported = {k: r["version"] for k, r in self.current().items()}
         self.write()
 
     def write(self):
@@ -190,6 +257,9 @@ class Book:
         ]
 
     def learn(self, changes, history, delivered):
+        from project_learning import validate_rule
+
+        require(not self.conf.get("readOnly"), "复用组的知识只读")
         current = self.current()
         viewed = {
             i: h
@@ -226,9 +296,9 @@ class Book:
             state = change["state"]
             require(
                 0 < len(name) <= 50
-                and 0 < len(rule) <= 320
+                and 0 < len(rule) <= 512
                 and state in ("图例", "推断", "待核", "撤回"),
-                "检查名称、规则和状态",
+                "名称限50字，规则限512字，状态用图例、推断、待核或撤回",
             )
             old = current.get(name)
             require(
@@ -264,6 +334,7 @@ class Book:
                 "修订须提供新的图面证据",
             )
             require(state != "撤回" or old, "只能撤回已有结论")
+            validate_rule(rule, state, refs, viewed)
             item = dict(
                 name=name,
                 state=state,
@@ -281,20 +352,38 @@ class Book:
 
     def invoke(self, workspace, name, args):
         n = self.conf["target"]
+        hidden = self.conf.get("heldOut")
+        if name == "compare_views":
+            from project_learning import compare_views
+
+            return compare_views(workspace, args["steps"])
+        if name == "atlas":
+            from project_learning import atlas
+
+            return atlas(self.path, args["start"], hidden)
         if name == "catalog":
             if self.index is None:
-                self.index = index_book(self.path)
+                self.index = [r for r in index_book(self.path) if r["page"] != hidden]
             return dict(
                 lookup(self.index, n, args["query"], args["offset"]),
                 knowledge=self.recall(),
+                totalPages=self.conf["count"],
+                excluded=hidden,
+                nearbyAtlas=max(1, (hidden or n) - 6),
+                readOnly=self.conf.get("readOnly", False),
             ), None
         if name == "learn":
-            return self.learn(
+            from project_learning import affected
+
+            report = self.learn(
                 args["changes"], workspace.history, workspace.delivered()
-            ), None
+            )
+            report["recheck"] = affected(workspace.history, report["saved"])
+            return report, None
         if name == "recall":
             return dict(current=self.recall()), None
         if name == "plate":
+            require(args["page"] != hidden, "留出页不可查阅")
             info, pic = show_page(self.path, args["page"], args["rect"])
         else:
             from sketch import patterns
@@ -354,7 +443,15 @@ def apply_example(book, history, op):
         op["kind"] == "symbol" and type(op.get("item")) == int,
         "按规则试装需要 symbol 和当前页 item",
     )
-    for ref in reversed(rule["evidence"]):
+    refs = list(reversed(rule["evidence"]))
+    if rule["version"] <= getattr(book, "imported", {}).get(name, 0):
+        # 迁移的只有文字判断。原笔必须重新取自模型已阅的目标页。
+        refs = [
+            dict(target=book.conf["target"], tool="patterns", image=h["image"], step=i)
+            for i, h in reversed(list(enumerate(history, 1)))
+            if h["tool"] == "patterns" and h.get("image")
+        ]
+    for ref in refs:
         if ref["target"] != book.conf["target"] or ref["tool"] != "patterns":
             continue
         if not 1 <= ref["step"] <= len(history):

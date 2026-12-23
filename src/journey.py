@@ -155,7 +155,8 @@ def meter_box(m, row):
     # M 字或标注线仅在两端面之间，不以字母的斜笔判断阀体。
     return (
         any(
-            len(m.v[k]) >= 5 and abs(m.box[k][i] - m.box[k][i + 2]) < dist(a, b) * 0.7
+            5 <= len(m.v[k]) <= 10
+            and abs(m.box[k][i] - m.box[k][i + 2]) < dist(a, b) * 0.7
             for k in ids
         )
         and sum(k in m.axes for k in ids) >= 2
@@ -171,15 +172,22 @@ def meter_box(m, row):
 def unequal_faces(m, row):
     _, ids, a, b = row
     i = axis(a, b)
-    faces = [
-        dist(p, q)
-        for k in ids
-        for p, q in zip(m.v[k], m.v[k][1:])
-        if abs(p[i] - q[i]) < m.tol * 0.25
-        and dist(p, q) > m.tol
-        and min(abs(p[i] - a[i]), abs(p[i] - b[i])) < m.tol
-    ]
-    return len(faces) >= 2 and max(faces) - min(faces) > m.tol
+    # 弧线的短弦不代表两端的真实端面。只比较各端跨过管轴的最长直边。
+    faces = []
+    for end in (a, b):
+        lengths = [
+            dist(p, q)
+            for k in ids
+            for p, q in zip(m.v[k], m.v[k][1:])
+            if abs(p[i] - q[i]) < m.tol * 0.25
+            and max(abs(p[i] - end[i]), abs(q[i] - end[i])) < m.tol
+            and (p[1 - i] - end[1 - i]) * (q[1 - i] - end[1 - i]) <= 0
+            and dist(p, q) > m.tol
+        ]
+        if not lengths:
+            return False
+        faces.append(max(lengths))
+    return abs(faces[0] - faces[1]) > m.tol
 
 
 def check(m, row, t):

@@ -5,7 +5,7 @@ from collections import deque
 from itertools import groupby
 from math import dist
 from navigate import follow, starts
-from sketch import matches, curved, save
+from sketch import matches, curved, save, candidates, stepped
 from fragments import groups, supported
 from runtime import union
 from corridor import axis
@@ -87,7 +87,7 @@ def run(s, g, log, support=None):
     m = ink(s)
     net = network(m)
     seen = set()
-    for k, ids, b in m.shapes():
+    for k, ids, b in candidates(m):
         full = groups(m).get(k, ids)
         expand = len(full) > len(ids)
         if expand:
@@ -97,18 +97,22 @@ def run(s, g, log, support=None):
             continue
         seen.add(tuple(ids))
         w, h = dimensions(b)
-        if not (curved(m, ids) or supported(m, ids, b)) or not 0.2 < w / h < 5:
+        angular = stepped(m, ids, b)
+        if (
+            not (angular or curved(m, ids) or supported(m, ids, b))
+            or not 0.2 < w / h < 5
+        ):
             continue
         tags = {
             q["text"]
             for q in matches(m, b)
             if re.search(r"(?i)P(?:UMP)?(?:[-— ]*[A-Z]{0,3}[.]?)?[-— #]*\d", q["text"])
         }
-        if not tags and (len(ids) < 2 or not curved(m, ids)):
+        if not tags and not angular and (len(ids) < 2 or not curved(m, ids)):
             continue
         if not net.neighbors(ids, b):
             continue
-        op = dict(kind="symbol", item=k, type="pump", expand=expand)
+        op = dict(kind="symbol", item=k, type="pump", expand=expand or angular)
         try:
             stage = save(s, g, op, s.paths)
         except ValueError:
@@ -175,11 +179,15 @@ def run(s, g, log, support=None):
         if len(valid) == 1 and not limited:
             g, step, _ = next(iter(valid.values()))
             log.extend([op, step])
-        elif op.get("tag") or (
-            len(ids) >= 2
-            and len(net.neighbors(ids, b)) == 1
-            and any(j in m.axes or len(m.v[j]) < 7 for j in ids)
-            and not any(len(m.v[j]) > 8 and m.v[j][0] == m.v[j][-1] for j in ids)
+        elif (
+            angular
+            or op.get("tag")
+            or (
+                len(ids) >= 2
+                and len(net.neighbors(ids, b)) == 1
+                and any(j in m.axes or len(m.v[j]) < 7 for j in ids)
+                and not any(len(m.v[j]) > 8 and m.v[j][0] == m.v[j][-1] for j in ids)
+            )
         ):
             g = stage
             log.append(op)

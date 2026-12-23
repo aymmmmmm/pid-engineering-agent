@@ -282,6 +282,14 @@ class Network:
                 for x, y in [(a, b), (b, a)]:
                     self.ends[self.grid(x)].append((k, x, y))
 
+        from port_repair import separate_runs
+
+        for j, k, index, a, b in separate_runs(m):
+            self.runs.append((j, a, b))
+            self.recovered[j] = dict(parent=k, command=index, kind="独立子路径")
+            for x, y in [(a, b), (b, a)]:
+                self.ends[self.grid(x)].append((j, x, y))
+
     def grid(self, p):
         return tuple(round(x / self.e) for x in p)
 

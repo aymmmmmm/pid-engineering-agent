@@ -272,7 +272,8 @@ class Gateway:
         tools = set() if (self.root / "submitted.json").exists() else self.tools.copy()
         state = self.root / "state.json"
         history = read(self.root / "history.json") if state.exists() else []
-        if tools and state.exists():
+        reading = "mcp__pid__seal" in self.tools
+        if tools and state.exists() and not reading:
             check = read(state)
             zones = check["zonesToInspect"]
             pending = check["pendingDraft"]
@@ -282,36 +283,7 @@ class Gateway:
             repeated = repeated_call(history)
             if repeated and left > reserve + 2:
                 tools = tools - {repeated}
-            if "mcp__pid__learn" in tools and left > reserve + 12:
-                # 调查时先查目录和原图，再对照同页样本。允许证据不足时记待核。
-                seen = {r["tool"] for r in history if "rejected" not in r["result"]}
-                if len(history) < 14:
-                    if "plate" not in seen:
-                        tools &= {"mcp__pid__catalog", "mcp__pid__plate"}
-                    elif (
-                        "learn" not in seen
-                        and sum(t["tool"] == "plate" for t in history) >= 4
-                    ):
-                        tools &= {"mcp__pid__learn"}
-                    elif "learn" not in seen:
-                        tools &= {
-                            "mcp__pid__catalog",
-                            "mcp__pid__plate",
-                            "mcp__pid__learn",
-                            "mcp__pid__recall",
-                        }
-                    elif (
-                        "patterns" not in seen
-                        and sum(t["tool"] == "plate" for t in history) >= 5
-                    ):
-                        tools &= {"mcp__pid__patterns"}
-                    elif "patterns" not in seen:
-                        tools &= {
-                            "mcp__pid__patterns",
-                            "mcp__pid__plate",
-                            "mcp__pid__recall",
-                        }
-            study = "mcp__pid__learn" in self.tools
+            study = "mcp__pid__catalog" in self.tools
             if study and left > reserve + 3 and history and not pending:
                 last = history[-1]
                 if (
@@ -342,7 +314,29 @@ class Gateway:
                     | ({"measure"} if measure else set())
                 )
                 tools = {"mcp__pid__" + name for name in (required or {"submit"})}
-        if not history and "mcp__pid__learn" in tools:
+        if tools and history and "mcp__pid__catalog" in tools:
+            # 重复读同一范围时，保留对照、回查和其他取证工具。
+            for name in ("plate", "atlas", "zoom"):
+                recent = [t for t in history[-6:] if t["tool"] == name]
+                keys = [
+                    (
+                        h.get("args", {}).get("page"),
+                        h.get("args", {}).get("start"),
+                        tuple(h.get("args", {}).get("rect", [])),
+                    )
+                    for h in recent
+                ]
+                if len(recent) >= 4 or (len(keys) > 1 and len(set(keys)) < len(keys)):
+                    tools.discard("mcp__pid__" + name)
+        if reading and tools:
+            saved = read(self.root / "knowledge.json")["history"]
+            if not saved:
+                tools.discard("mcp__pid__seal")
+                if left <= 6:
+                    tools = {"mcp__pid__learn"}
+            elif left <= 3:
+                tools = {"mcp__pid__seal"}
+        if not history and "mcp__pid__catalog" in tools:
             tools = {"mcp__pid__catalog"}
         payload, image = convert(body, tools, left)
         if (self.root / "submitted.json").exists():
@@ -357,7 +351,11 @@ class Gateway:
         )
         if image != expected:
             raise ValueError("DSH 传来的视图与最近一次 MCP 视图不一致，已停止发送")
-        if tools and state.exists():
+        if tools and reading:
+            payload["messages"][-1]["content"] = (
+                f"仅学习，剩余 {left} 次。当前目标是不同工艺页上可复用的泵与管路。图像是主要证据，不必等文字层。直接调用一个工具。看图后及时 learn，每项 rule 限120字，steps 只能选 plate，图例无正式原文时改推断。留两次请求 seal 和结束。无文字目录优先用 atlas 从 nearbyAtlas 看附近页。"
+            )
+        if tools and state.exists() and not reading:
             payload["messages"][-1]["content"] += (
                 f" 提交前需复核整区{zones}，草稿待处理={pending}，需重新追踪={trace}，需重新测量={measure}。未归属圆圈数 {check['freeMarks']}，含义待查。"
             )
@@ -433,16 +431,20 @@ class Gateway:
                 payload["messages"][-1]["content"] += (
                     " 按目录选取同专业图例，再对照目标页。疑似专业图例页码："
                     + str(suggested)
-                    + "。若无图例，只能记录推断或待核。"
+                    + "。无文字目录可用 atlas 从 nearbyAtlas 看相邻页。若无图例，只能记录推断或待核。"
                 )
             if history and "mcp__pid__draft" in tools and not pending:
                 observed = history[-1]
                 data = observed["result"]
                 if observed["tool"] == "patterns":
                     payload["messages"][-1]["content"] += (
-                        " closed=false 时不能直接当泵。结合附近 PUMP 说明、原图、closed=true、external 中的弯管和实际管口区分泵壳与长圆管号框。先用 learn 引用 patterns 的 step 修订同名泵体规则。根据实际泵口与位号判断全部同类设备，之后批量 draft。"
+                        " closed=false 时不能直接当泵。结合附近 PUMP 说明、原图、closed=true、external 中的弯管和实际管口区分泵壳与长圆管号框。若规则有冲突且可写，用 learn 引用 patterns 的 step 修订。根据实际泵口与位号判断全部同类设备，之后批量 draft。"
                     )
-                if observed["tool"] == "learn" and data.get("saved"):
+                if (
+                    observed["tool"] == "learn"
+                    and data.get("saved")
+                    and not any(t["tool"] == "draft" for t in history)
+                ):
                     payload["messages"][-1]["content"] += (
                         " 用 draft 批量试装每台已核实的泵，每项填 kind=symbol,type=pump,basis=刚引用 patterns 的泵体规则名,item=对应整数。仅当 text 里有清晰对应的位号时才填 tag，其余先不填 tag，按知识取笔无需抄写 pens。若未引用则按 patterns 的 expand 填 expand:true。"
                         if any(t["tool"] == "patterns" for t in history)
@@ -454,7 +456,7 @@ class Gateway:
                     )
                 if observed["tool"] == "gallery":
                     payload["messages"][-1]["content"] += (
-                        " 先核对 text 含 PUMP 加数字或设备位号的多笔组，检查外接管和同形组。多个不同泵号同时出现时要拆分。原图已见泵组直接试装，避免翻页，避免先装在线部件，结合原图找泵壳。若已见泵就不要翻页，立即批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，expand 为 true 的组必须填 expand:true，text 有单独对应的泵编号就照抄 tag，其他先不填。仅凭文字和形似不能建泵，须有工艺管口。优先用完整设备编码而非简称。区分仪表、外切电机和图框信号。成功后 commit，再用 advance。"
+                        " 先核对 text 含 PUMP 加数字或设备位号的多笔组，检查外接管和同形组。多个不同泵号同时出现时要拆分。检查同册类似工艺与图例。证据充分后批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，expand 为 true 的组必须填 expand:true，text 有单独对应的泵编号就照抄 tag，其他先不填。仅凭文字和形似不能建泵，须有工艺管口。优先用完整设备编码而非简称。区分仪表、外切电机和图框信号。成功后 commit，再用 advance。"
                     )
                 if observed["tool"] == "explore" and data.get("walks"):
                     payload["messages"][-1]["content"] += (
@@ -540,7 +542,12 @@ class Gateway:
                         + str(list(recent["result"]["unexplored"].items())[:6])
                         + "，优先自行选一根外管 walk_line。检查误选，未接通的实体若类别错误可用 draft 的 revise 改判。"
                     )
-            if history and study and "mcp__pid__submit" in tools:
+            if (
+                history
+                and study
+                and "mcp__pid__submit" in tools
+                and isinstance(history[-1]["result"], dict)
+            ):
                 record = history[-1]["result"].get("recorded")
                 if record is not None:
                     payload["messages"][-1]["content"] += (
@@ -552,6 +559,33 @@ class Gateway:
                 payload["messages"][-1]["content"] += (
                     " 连续查询或试改重复，本轮请改用其他工具。可以局部放大，或核对候选和正式版。"
                 )
+            if study:
+                message = payload["messages"][-1]
+                if "mcp__pid__learn" not in tools:
+                    message["content"] += " 复用知识只读，直接结合原图选笔。"
+                elif (
+                    history and not pending and isinstance(history[-1]["result"], dict)
+                ):
+                    last = history[-1]
+                    if last["result"].get("recheck"):
+                        message["content"] += (
+                            " 请复查 recheck 旧版关联的对象及其他同类对象。"
+                        )
+                    if last["result"].get("corrections") or last["tool"] == "dissect":
+                        message["content"] += (
+                            " 对照已存规则。若原图和假设矛盾，用 plate 或 dissect 获取新证据，learn 同名修订或撤回，再重试。不要重复拒绝的原笔组合。"
+                        )
+        if (
+            tools
+            and history
+            and "mcp__pid__catalog" in tools
+            and (self.root / "book.json").exists()
+        ):
+            from project_learning import learning_notes
+
+            payload["messages"][-1]["content"] += learning_notes(
+                history, read(self.root / "book.json")
+            )
         raw = json.dumps(payload, ensure_ascii=False).encode()
         entry = dict(
             step=len(self.log), image=image, request=hashlib.sha256(raw).hexdigest()

@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "compare_views": "对照原图实例",
+    "atlas": "浏览图册缩略图",
+    "seal": "完成图册学习",
     "catalog": "检索图册",
     "plate": "查阅图册原页",
     "patterns": "比较重复结构",
@@ -76,6 +79,10 @@ def build(folder):
     rows = []
     if (folder / "dsh.json").exists():
         report["stop"] = "submitted" if report["submitted"] else "unfinished"
+        if "heldOut" in read("dsh.json").get("project", {}):
+            report["learning"] = (
+                read("submitted.json") if (folder / "submitted.json").exists() else {}
+            )
         sent = {row["image"] for row in read("requests.json") if row["image"]}
         image = "final.png"
         for i, h in enumerate(history):

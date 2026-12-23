@@ -60,7 +60,13 @@ def trace(ws, args):
         "请选择已记录且有效的终点或工艺线规则",
     )
     require(
-        any(row["target"] == ws.book.conf["target"] for row in evidence["evidence"]),
+        any(row["target"] == ws.book.conf["target"] for row in evidence["evidence"])
+        or any(
+            h["tool"] == "plate"
+            and h["result"].get("page") == ws.book.conf["target"]
+            and h.get("image") in ws.delivered()
+            for h in ws.history
+        ),
         "先用本页原图核对规则",
     )
     require(

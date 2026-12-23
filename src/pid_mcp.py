@@ -145,10 +145,20 @@ class Workspace:
         stage = d.g
         results = []
         applied = []
+        citations = []
         corrections = {}
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
             try:
+                if self.book and isinstance(op, dict):
+                    from project_learning import bindings
+
+                    rules = bindings(self.book, op)
+                    if rules:
+                        citations.append(
+                            dict(index=index, item=op.get("item"), rules=rules)
+                        )
+                        op = {k: v for k, v in op.items() if k != "uses"}
                 if self.book and isinstance(op, dict) and "basis" in op:
                     from project_book import apply_example
 
@@ -373,6 +383,10 @@ class Workspace:
                         geometry(self.s), op, occupied(stage), self.seen
                     )
         details = {"corrections": corrections} if corrections else {}
+        if citations:
+            details["citations"] = [
+                dict(b, accepted=results[b["index"]] == "试装") for b in citations
+            ]
         if applied:
             details["applications"] = applied
         retry = [r["trail"] for r in corrections.values() if "trail" in r]
@@ -448,6 +462,17 @@ class Workspace:
         require(args["why"].strip(), "请说明依据")
         from project_book import BOOK_TOOLS
 
+        if self.book and "heldOut" in self.book.conf:
+            from project_learning import STUDY_TOOLS
+
+            require(name in STUDY_TOOLS, "学习阶段不提供目标页或建图工具")
+            if name == "seal":
+                require(self.book.current(), "请先记录有原图证据的知识或待核判断")
+                report = dict(
+                    knowledgeOnly=True, summary=args["why"], rules=self.book.recall()
+                )
+                save(self.root / "submitted.json", report)
+                return report, None
         if name in BOOK_TOOLS:
             require(self.book is not None, "本次未提供项目资料")
             return self.book.invoke(self, name, args)
@@ -890,6 +915,8 @@ class Workspace:
             from ink_view import ink
 
             result["terminals"] = options(net(ink(self.s)))
+        if self.book and name == "decide" and isinstance(result, str):
+            result = dict(message=result)
         if self.book and name == "patterns":
             result["compareWith"] = self.book.recall()
         if self.book and picture and isinstance(result, dict):
@@ -990,6 +1017,21 @@ def serve(root):
             if picture
             else dump(value)
         )
+
+    @server.tool()
+    def compare_views(steps: list[int], why: str):
+        """将已收到的二至四个 plate 原图步骤并排比较，适用于图例、实例和反例。"""
+        return invoke("compare_views", locals())
+
+    @server.tool()
+    def atlas(start: int, why: str):
+        """查看从 start 页起最多十二张原图缩略图，按 PDF 页码找图例与类似工艺页。用 plate 读细节。"""
+        return invoke("atlas", locals())
+
+    @server.tool()
+    def seal(why: str):
+        """完成图册学习。简述适用范围、待核项和例外。"""
+        return invoke("seal", locals())
 
     @server.tool()
     def catalog(query: str, offset: int, why: str):
@@ -1192,7 +1234,7 @@ def serve(root):
 
     @server.tool()
     def draft(ops: list[dict], why: str):
-        """kind=symbol 可加 basis=引用本页 patterns 的有效知识名，按该规则引用的 item 提取已阅笔组，并独立核验标签和管口。advance 到出口后用 kind=journey,item=泵壳编号,trail=实际已走数组,types=全部中间判读，管段无号附件可选 fitting。被拒后用 kind=correct,item,types 或 changes={"1":"valve"} 只修错项。类别待核用 type=symbol,meaning=暂定含义,pens 可组合任意已阅原笔，不能用于正式输送。拆分合并用 kind=regroup,items=[原主体整数],parts=[{item,type,pens}]。先用 kind=symbol,item=原笔组整数,type=pump 等，可独立建主体。可选 pens 整数数组指定已阅原笔，expand=true 自动选取同层扩展组，之后用同 item 更新，可补 tag，已接管的泵也能单独补位号。explore 后用 kind=journey,item=起点编号,choice=路径序号或 trail=navigate 确认过的走法,types=按 stops 逐项填 valve/reducer/seal/expansion_joint/coupling/meter/filter/bridge。ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
+        """ops 可各加 uses=实际参考的有效知识名称数组。kind=symbol 可加 basis=适用于本页 patterns 的有效知识名，按该规则引用的 item 提取已阅笔组，并独立核验标签和管口。advance 到出口后用 kind=journey,item=泵壳编号,trail=实际已走数组,types=全部中间判读，管段无号附件可选 fitting。被拒后用 kind=correct,item,types 或 changes={"1":"valve"} 只修错项。类别待核用 type=symbol,meaning=暂定含义,pens 可组合任意已阅原笔，不能用于正式输送。拆分合并用 kind=regroup,items=[原主体整数],parts=[{item,type,pens}]。先用 kind=symbol,item=原笔组整数,type=pump 等，可独立建主体。可选 pens 整数数组指定已阅原笔，expand=true 自动选取同层扩展组，之后用同 item 更新，可补 tag，已接管的泵也能单独补位号。explore 后用 kind=journey,item=起点编号,choice=路径序号或 trail=navigate 确认过的走法,types=按 stops 逐项填 valve/reducer/seal/expansion_joint/coupling/meter/filter/bridge。ink_view 后可用 kind=ink_body，item 为泵壳蓝号，tag 为泵号，out 为外接直管棕号，未追通时单独建泵。已建且未关联的 identify 对象改错用 kind=revise，同 item 和新 type。从已确认泵出口到阀门的局部路径用 kind=branch、order 为有序 E 编号数组。field_scan 后可批量提交 {"kind":"identify","item":蓝框整数编号,"type":"valve"} 或 {"kind":"route","order":["E起点","E中间","E终点"]}。先按 assemblies 的 shell 和 parts 分开选笔，试装失败按 corrections 修正后再试。支持设备表确认的 aerator、blower。通用建图优先 kind=build，type=pump/tank/meter/instrument/valve，pens 为主体外壳原笔号字符串，in 和 out 为外接管整数笔号，浸没入口可填 bottom，tag 填图中位号，parts 可提供 internal、nozzle、support 的原笔号字符串。电机另用 motor。仪表圆分两段时选上下两条弧，type=instrument。长轴泵用 kind=create,type=pump,pens 逐一列出开口泵头、双线轴、全部泵级、侧面短管和法兰的原笔号，以英文逗号隔开。矩形分腔泵选外壳和横隔线两笔。立式泵用 kind=create,type=pump,pens 填泵筒和上方泵头的两个原笔号字符串，以逗号分隔。单笔外壳用 kind=create,type 为 pump、tank、meter 或 instrument,pens 填一笔的字符串。泵驱动用 kind=motor,owner=泵ID,pens=电机框和轴两笔的字符串。仪表取压支路用 kind=tap,main=主管笔号整数,pens=表体弧、两段引出线、中间圆及两端面全部原笔字符串。主管不放进pens。连续管线上漏阀用 kind=splice,main=主管笔号整数,pens=阀体端面及内部原笔字符串，按原图端面切分管段。ops每项kind和字段为 mark(owner,body整数数组,tip,fill)、wire(instrument,valve,body整数数组)、ports(id,lines整数数组)、restore(id)。glyphSpan(ends两仪表ID数组,pens全部线段笔号字符串)仅恢复嵌圆圈字形的共线几何段，不连通。也可按已读原笔提dash或meterLead(ends两端ID数组,pens笔号字符串)、panel或internal或divider(ends单归属ID数组,pens笔号字符串)。笔号字符串可以逗号分隔、短横线表示范围。"""
         return invoke("draft", locals())
 
     @server.tool()

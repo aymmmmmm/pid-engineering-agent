@@ -11,6 +11,7 @@ from outline_objects import entity
 from field_survey import montage
 from sheet import number
 from fragments import groups, supported
+from port_repair import stepped
 
 KINDS = {
     "pump",
@@ -203,6 +204,7 @@ def make(m, op):
         )
         require(
             (curved(m, ids) and (shell(m, ids) or joined_shell(m, ids)))
+            or stepped(m, ids, b)
             or supported(m, ids, b),
             "请检查外壳弧线与闭合边界，暂不能确认泵可先用 symbol",
         )
@@ -347,6 +349,15 @@ def layout(m, b, ids):
     return (round(w / m.span * 500), round(h / m.span * 500), curved(m, ids), len(ids))
 
 
+def candidates(m):
+    yield from m.shapes()
+    for j, body in groups(m).items():
+        if j == body[0] and j not in m.groups and len(body) <= 16:
+            bounds = union(m.box[x] for x in body)
+            if stepped(m, body, bounds):
+                yield j, body, bounds
+
+
 def gallery(s, image, seen, rect, offset, *, repeated=False):
     from corridor import network
     from navigate import starts
@@ -361,7 +372,7 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
     counts = {}
     net = network(m)
     used = set()
-    for k, ids, b in m.shapes():
+    for k, ids, b in candidates(m):
         if not contains(area, *center(b)):
             continue
         full = groups(m).get(k, ids)
@@ -400,6 +411,7 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
     def rank(k):
         ids, b, code, ends = rows[k]
         return (
+            bool(repeated and ends and stepped(m, ids, b)),
             bool(repeated and ends and starts(net, ids, b)),
             bool(
                 ends
@@ -451,8 +463,10 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
             items[k]["closed"] = bool(
                 curved(m, ids)
                 and (shell(m, ids) or joined_shell(m, ids))
+                or stepped(m, ids, b)
                 or supported(m, ids, b)
             )
+            items[k]["steppedWithOppositePorts"] = stepped(m, ids, b)
             items[k]["external"] = [
                 dict(
                     start=start,

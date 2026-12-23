@@ -389,3 +389,87 @@ def activate(net, trail):
             h = net.grid(x)
             local.ends[h] = local.ends.get(h, []) + [(k, x, y)]
     return local
+
+
+def separate_runs(m):
+    """提取由多个 M-L 独立直线组成的管笔。不连接相邻绘制命令之间的空白。"""
+    from pen_parts import commands, STRIDE
+    from sheet_regions import excluded
+
+    for k, p in m.s.paths.items():
+        if (
+            p.get("dash")
+            or p["fill"] != "none"
+            or p.get("layer")
+            and not trunk_layer(p)
+            or (p.get("strokeWidth") or 0) < m.tol * 0.30
+            or p["commands"].count("M") < 2
+        ):
+            continue
+        parts = commands(p["commands"])
+        if not 2 <= len(parts) < STRIDE or not all(
+            len(u) == 2
+            and kind == "L"
+            and min(abs(a[i] - u[i]) for i in (0, 1)) < m.tol * 0.3
+            for a, kind, u in parts
+        ):
+            continue
+        import re
+
+        if not all(
+            len(commands(chunk)) == 1 for chunk in re.findall(r"M[^M]+", p["commands"])
+        ):
+            continue
+        if not any(dist(a, u) > m.span * 0.02 for a, _, u in parts):
+            continue
+        for idx, (a, _, b) in enumerate(parts, 1):
+            if dist(a, b) < m.tol * 3.2:
+                continue
+            piece = segment(p, idx)
+            if excluded(piece["bbox"], m.s.excluded_regions):
+                continue
+            yield number(piece["id"]), k, idx, a, b
+
+
+def stepped(m, ids, b):
+    """检查有凹角的紧凑直角泵壳，两侧须有同轴外接管。"""
+    from navigate import starts
+    from corridor import network
+
+    if not 1 <= len(ids) <= 16 or any(j not in m.v for j in ids):
+        return False
+    w, h = dimensions(b)
+    if min(w, h) < 5 * m.tol or max(w, h) > min(w, h) * 3.2:
+        return False
+    edges = [(a, z) for k in ids for a, z in zip(m.v[k], m.v[k][1:])]
+    eps = m.tol * 0.4
+    if not 6 <= len(edges) <= 18 or any(
+        min(abs(a[i] - z[i]) for i in (0, 1)) > eps for a, z in edges
+    ):
+        return False
+    if not any(
+        all(b[i] + eps < x[i] < b[i + 2] - eps for i in (0, 1))
+        for a, z in edges
+        for x in (a, z)
+    ):
+        return False
+    for j in ids:
+        for pt in (m.v[j][0], m.v[j][-1]):
+            if (
+                not any(hits(pt, [a, z], eps) for a, z in edges if pt not in (a, z))
+                and sum(pt in (a, z) for a, z in edges) < 2
+            ):
+                return False
+    ports = starts(network(m), ids, b)
+    for i in (0, 1):
+        for _, a, x in ports:
+            if abs(a[i] - b[i]) > eps or x[i] >= b[i] - eps:
+                continue
+            if any(
+                abs(c[i] - b[i + 2]) < eps
+                and y[i] > b[i + 2] + eps
+                and abs(c[1 - i] - a[1 - i]) < eps
+                for _, c, y in ports
+            ):
+                return True
+    return False
