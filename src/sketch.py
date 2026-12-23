@@ -350,7 +350,8 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
         if len(full) > len(ids):
             expanded = union(m.box[j] for j in full)
             if network(m).neighbors(full, expanded) and (
-                max(dimensions(expanded)) > max(dimensions(b)) * 1.12
+                len(full) >= 16
+                or max(dimensions(expanded)) > max(dimensions(b)) * 1.12
                 or not net.neighbors(ids, b)
             ):
                 ids, b = full, expanded
@@ -361,6 +362,18 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
             from fragments import fingerprint
 
             code = fingerprint(m, ids)
+            if len(ids) >= 16:
+                # 同一符号缩放后，极短圆角的取整会使坐标跨格。只在同层和形状接近时对照。
+                code = (
+                    s.paths[k].get("layer") or "",
+                    len(ids),
+                    round(sum(len(m.v.get(j, [])) > 10 for j in ids) / 6),
+                    round(4 * dimensions(b)[0] / max(dimensions(b)[1], m.tol)),
+                    tuple(
+                        round(sum(v[i] for v in code) / len(code) / 4)
+                        for i in range(1, 5)
+                    ),
+                )
         else:
             code = layout(m, b, ids)
         counts[code] = counts.get(code, 0) + 1

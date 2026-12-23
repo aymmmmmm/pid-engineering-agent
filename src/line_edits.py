@@ -33,6 +33,21 @@ def split_at_faces(lines, main, faces, eps):
     return result, matches[0]
 
 
+def inline_pens(objects):
+    inline = {
+        i
+        for o in objects
+        if (o.get("connection") or {}).get("kind") == "journey"
+        for i in o.get("approvedOrder", [])[1:-1]
+    }
+    return {
+        pen
+        for o in objects
+        if o["id"] in inline and o.get("form") == "inline"
+        for pen in o["paths"]
+    }
+
+
 def active_lines(sheet, objects):
     lines = sheet.lines
     if any(o.get("discharge") or o.get("equipped") for o in objects):
@@ -44,7 +59,11 @@ def active_lines(sheet, objects):
 
         directed = verified_lines(sheet, objects, lines)
         replaced = {e["id"] for e in directed}
-        lines = [e for e in lines if e["id"] not in replaced] + directed
+        # 按路线复算确认的部件端面属于部件本身，不能同时作为无向外管。
+        owned = inline_pens(objects)
+        if owned & replaced or any(e["flow"] and e["id"] in owned for e in lines):
+            raise ValueError("部件原笔与有向管线重叠")
+        lines = [e for e in lines if e["id"] not in replaced | owned] + directed
     for o in objects:
         if o.get("fieldRoute"):
             from field_survey import route

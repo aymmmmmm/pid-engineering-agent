@@ -102,21 +102,32 @@ def piece(m, pens, t):
     return obj
 
 
-def valve_label(m, obj):
-    """只接受原生文字中唯一、与阀体中心对齐的阀号。"""
+def inline_label(m, obj):
+    """只关联在局部范围内唯一、符合阀门或流量仪表类别的原生位号。"""
     box = obj["bbox"]
     span = max(box[2] - box[0], box[3] - box[1])
     x, y = center(box)
     labels = []
     for word in m.s.words.values():
         if not re.fullmatch(
-            r"(?:[A-Z]{0,3}V|VLV)[- ]?\d+(?:[-.]\d+)*[A-Z]?", word["text"], re.I
+            (
+                r"(?:\d+-)?(?:[A-Z]{0,3}V|VLV)[- ]?\d+(?:[-.]\d+)*[A-Z]?"
+                if obj["kind"] == "valve"
+                else r"(?:\d+-)?F(?:E|I|T|IT|Q|QI)[- ]?\d+[A-Z]?"
+            ),
+            word["text"],
+            re.I,
         ):
             continue
         a, b = center(word["bbox"])
         if (
             min(abs(x - a), abs(y - b)) < span * 0.35
-            and dist((x, y), (a, b)) < span * 1.65
+            or (
+                re.match(r"^\d+-", word["text"])
+                and word["bbox"][0] <= x <= word["bbox"][2]
+            )
+        ) and dist((x, y), (a, b)) < span * (
+            2 if re.match(r"^\d+-", word["text"]) else 1.65
         ):
             labels.append(word)
     if len(labels) == 1:
@@ -256,7 +267,7 @@ def assemble(s, spec):
     def port(k, p, side, **extra):
         return dict(source=s.paths[k]["id"], point=list(p), direction=side, **extra)
 
-    for typ, z, a, b in path:
+    for pos, (typ, z, a, b) in enumerate(path):
         if typ == "line":
             if first is None:
                 objects[-1]["ports"].append(port(z, a, "out"))
@@ -266,6 +277,15 @@ def assemble(s, spec):
                     id=s.paths[z]["id"], a=list(a), b=list(b), flow=True, inferred=True
                 )
             )
+            if (
+                pos
+                and path[pos - 1][0] == "gap"
+                and not any(
+                    j == z and min(dist(a, x), dist(a, y)) < net.e
+                    for j, x, y in net.runs
+                )
+            ):
+                edges[-1]["trim"] = True
             previous = z
             continue
         if typ == "bridge":
@@ -284,8 +304,8 @@ def assemble(s, spec):
             continue
         if typ == "gap":
             obj = piece(m, z, next(labels))
-            if obj["kind"] == "valve":
-                valve_label(m, obj)
+            if obj["kind"] in ("valve", "meter"):
+                inline_label(m, obj)
             obj.update(form="inline")
             obj["evidence"]["faces"] = [list(a), list(b)]
         else:

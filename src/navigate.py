@@ -1,5 +1,6 @@
 """沿指定原笔走到下一处分支。选择序列可独立复算，不依赖出口搜索。"""
 
+from compound import trunk_layer
 from math import dist
 from commit_raw import require
 from corridor import axis, network
@@ -21,7 +22,13 @@ def starts(net, ids, box):
         if k not in ids
         for a, b in [(x, y), (y, x)]
         if contains(box, *a, net.e)
-        and not contains(box, *b, net.e)
+        and (
+            not contains(box, *b, net.e)
+            or (
+                trunk_layer(net.m.s.paths[k])
+                and not any(hits(b, net.m.v.get(j, []), net.e) for j in ids)
+            )
+        )
         and any(hits(a, net.m.v.get(j, []), net.e) for j in ids)
     ]
 
@@ -133,6 +140,7 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
     path, moves = follow(net, trail)
     photos = {}
     stops = []
+    section_info = []
     for typ, k, a, b in path:
         if typ == "line":
             seen.add(k)
@@ -149,6 +157,18 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
             label = k
             box = m.box[k]
         stops.append([label, typ])
+        if typ == "gap":
+            from journey import unequal_faces, meter_box
+
+            row = (typ, k, a, b)
+            section_info.append(
+                dict(
+                    item=label,
+                    pens=list(k),
+                    unequal=unequal_faces(m, row),
+                    box=meter_box(m, row),
+                )
+            )
         x, y, c, d = box
         margin = max(c - x, d - y) * 0.3
         photos[label] = dict(box=[x - margin, y - margin, c + margin, d + margin])
@@ -164,6 +184,7 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
         collect.update(photos)
     return dict(
         trail=trail,
+        sections=section_info,
         lines=[k for t, k, a, b in path if t == "line"],
         stops=stops,
         exit=path[-1][1] if done else None,

@@ -101,7 +101,22 @@ def lookup(rows, target, query, offset):
                 r"P\s*&\s*ID|INSTRUMENTATION DIAGRAM|仪表流程", row["title"], re.I
             )
         )
-        score = 4 if row["page"] == target else int(row["hints"]) + 2 * int(pid)
+        legend = bool(
+            re.search(r"LEGEND|SYMBOLS|图例", row["title"], re.I)
+            and re.search(
+                r"P\s*&\s*ID|INSTRUMENT|VALVE SYMBOLS|仪表", row["title"], re.I
+            )
+            and not re.search(r"REFER TO|SEE (?:DWG|DRAWING)", row["title"], re.I)
+        )
+        if legend:
+            info["possibleLegend"] = True
+        score = (
+            6
+            if row["page"] == target
+            else 5
+            if legend
+            else int(row["hints"]) + 2 * int(pid)
+        )
         found.append((-score, info))
     found.sort(key=lambda r: r[0])
     return dict(
@@ -324,3 +339,45 @@ def label_index(rows, target):
             if any(ch.isdigit() for ch in word):
                 support.setdefault(word, set()).add(row["page"])
     return {k: sorted(v) for k, v in sorted(support.items())}
+
+
+def apply_example(book, history, op):
+    """只用模型指定的有效规则和当前页已阅实例还原笔组。旧页笔号不能复用。"""
+    name = op.get("basis")
+    require(
+        isinstance(name, str) and name in book.current(), "basis 须为项目知识中的规则名"
+    )
+    rule = book.current()[name]
+    require(rule["state"] in ("推断", "图例"), "已撤回或待核的规则不能用于试装")
+    require(
+        op["kind"] == "symbol" and type(op.get("item")) == int,
+        "按规则试装需要 symbol 和当前页 item",
+    )
+    for ref in reversed(rule["evidence"]):
+        if ref["target"] != book.conf["target"] or ref["tool"] != "patterns":
+            continue
+        if not 1 <= ref["step"] <= len(history):
+            continue
+        observed = history[ref["step"] - 1]
+        if observed["tool"] != "patterns" or observed.get("image") != ref["image"]:
+            continue
+        items = observed["result"]["items"]
+        item = op["item"]
+        row = items.get(item) or items.get(str(item))
+        if not row:
+            continue
+        require(
+            "pens" not in op or op["pens"] == row["pens"],
+            "手选原笔与引用实例不同，请单独试装或先更新知识",
+        )
+        return dict(op, pens=list(row["pens"])), dict(
+            name=name,
+            version=rule["version"],
+            step=ref["step"],
+            item=item,
+            ports=row["ports"],
+            pens=row["pens"],
+        )
+    raise ValueError(
+        "该规则未引用本页这一实例，先对照 patterns 并更新规则，或自行选择原笔"
+    )

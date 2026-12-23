@@ -301,7 +301,8 @@ class Gateway:
                             "mcp__pid__plate",
                             "mcp__pid__recall",
                         }
-            if left <= 9:
+            study = "mcp__pid__learn" in self.tools
+            if left <= (reserve + 2 if study else 9):
                 tools = tools - {
                     "mcp__pid__draft",
                     "mcp__pid__try_measured",
@@ -309,7 +310,7 @@ class Gateway:
                 }
                 if not pending:
                     tools = tools - {"mcp__pid__decide"}
-            if left <= reserve + 4:
+            if left <= reserve + (1 if study else 4):
                 required = (
                     {"decide"}
                     if pending
@@ -355,7 +356,7 @@ class Gateway:
                 and "mcp__pid__draft" in tools
             ):
                 payload["messages"][-1]["content"] += (
-                    " 泵体不完整请用 dissect 查笔并重组，若有 expand 请核对扩展组。试装未保留。先按 corrections 核对对象类别、部件、位号和管口，能纠正时立即提交不同的 draft。不要重复同一组笔。"
+                    " 泵体不完整请用 dissect 查笔并重组，若有 expand 请核对扩展组。试装未保留。先按 corrections 核对对象类别、部件、位号和管口，若有 trail 应用 correct 修正 types（含 bridge），泵体规则无当前实例时改用已阅完整原笔或 expand，能纠正时立即提交不同的 draft。不要重复同一组笔。"
                 )
                 if any(
                     op.get("kind") == "ink"
@@ -395,20 +396,32 @@ class Gateway:
                 payload["messages"][-1]["content"] += (
                     " 顶部是原管触及的局部，先看 closeups 蓝框本身，不把框外仪表算入。若发现未建主体直接 identify。若已核实泵出口与阀或完整出入口，试装 branch 或 route。只选已建对象的 E 编号。"
                 )
+            if (
+                history
+                and history[-1]["tool"] == "catalog"
+                and "mcp__pid__plate" in tools
+            ):
+                data = history[-1]["result"]
+                suggested = [
+                    p["page"]
+                    for p in data.get("pages", [])
+                    if p.get("possibleLegend") and p["page"] != data.get("target")
+                ]
+                payload["messages"][-1]["content"] += (
+                    " 按目录选取同专业图例，再对照目标页。疑似专业图例页码："
+                    + str(suggested)
+                    + "。若无图例，只能记录推断或待核。"
+                )
             if history and "mcp__pid__draft" in tools and not pending:
                 observed = history[-1]
                 data = observed["result"]
-                if observed["tool"] == "catalog":
-                    payload["messages"][-1]["content"] += (
-                        " 按专业选图例或相关图号用 plate 看原图。若只见引用，查目标页说明或用位号检索其他页，不得套用其他专业图例。"
-                    )
                 if observed["tool"] == "patterns":
                     payload["messages"][-1]["content"] += (
-                        " 先用 learn 引用 patterns 返回的 step，与先前同名规则比较并修订，再用 draft 按完整 pens 建泵。"
+                        " 先用 learn 引用 patterns 的 step 修订同名泵体规则。根据实际泵口与位号判断全部同类设备，之后批量 draft。"
                     )
                 if observed["tool"] == "learn" and data.get("saved"):
                     payload["messages"][-1]["content"] += (
-                        " 已对照原笔。按当前有效规则直接用 draft 试装主体或路线，必要时再查图。"
+                        " 用 draft 批量试装每台已核实的泵，每项填 kind=symbol,type=pump,basis=刚引用 patterns 的泵体规则名,item=对应整数,tag=对应位号，按知识取笔无需抄写 pens。若未引用则按 patterns 的 expand 填 expand:true。"
                         if any(t["tool"] == "patterns" for t in history)
                         else " 接下来 patterns 对照工艺图的重复部件，再按同名规则修订。"
                     )
@@ -437,7 +450,7 @@ class Gateway:
                     )
                 if observed["tool"] == "advance" and data.get("ready"):
                     payload["messages"][-1]["content"] += (
-                        " ready 仅来自已走到的出口。原样复制 ready.trail，不要用 lines 替代，不要追加出口号。逐条核对，用 draft 试装符合图面的 journey，空 stops 必须填 types=[]，多台泵分别处理。"
+                        " ready 仅来自已走到的出口。原样复制 ready.trail，不要用 lines 替代，不要追加出口号。逐条核对，用 draft 试装符合图面的 journey，每个 bridge 包括管号框均占一位，填 bridge。空 stops 必须填 types=[]，多台泵分别处理。"
                     )
                 if observed["tool"] == "ink_view":
                     payload["messages"][-1]["content"] += (
@@ -494,6 +507,14 @@ class Gateway:
                         " 你刚建成的实体还有未调查管口 "
                         + str(list(recent["result"]["unexplored"].items())[:6])
                         + "，优先自行选一根外管 walk_line。检查误选，未接通的实体若类别错误可用 draft 的 revise 改判。"
+                    )
+            if history and study and "mcp__pid__submit" in tools:
+                record = history[-1]["result"].get("recorded")
+                if record is not None:
+                    payload["messages"][-1]["content"] += (
+                        " 当前图复算结果："
+                        + json.dumps(record, ensure_ascii=False)
+                        + "。核对后仅按本版记录填 routes 和 openEnds，不得把调查用管笔报为已交付路线。提交失败应先按反馈修正，不要重复。"
                     )
             if repeated and repeated not in tools:
                 payload["messages"][-1]["content"] += (

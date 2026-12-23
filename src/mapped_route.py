@@ -280,7 +280,66 @@ def install(s, g, op, added, edges):
     return result
 
 
-def merge_stems(s, existing, lines, changed):
+def split_stems(old, selected, e, verified=False):
+    from corridor import axis
+
+    directed = {}
+    vertices = [v[side] for v in selected for side in ("a", "b")]
+
+    def joint(p):
+        exact = [q for q in vertices if dist(p, q) < e * 0.1]
+        require(
+            not exact or all(q == exact[0] for q in exact), "汇流点存在多个不同端点"
+        )
+        return exact[0] if exact else p
+
+    for edge in selected:
+        a, b = edge["a"], edge["b"]
+        i = axis(a, b)
+        sign = 1 if b[i] > a[i] else -1
+        pieces = []
+        for n, r in enumerate(old):
+            p, q = sorted((r["a"], r["b"]), key=lambda v: sign * v[i])
+            if axis(p, q) != i or not hits(q, [a, b], e):
+                continue
+            # 仅允许经过端面核验的变径覆盖管笔起始处。
+            if not hits(p, [a, b], e) and not (
+                edge.get("trim") and hits(a, [p, q], e * 0.1) and dist(p, a) < 4 * e
+            ):
+                continue
+            pieces.append((p, q, n))
+        pieces.sort(key=lambda z: sign * z[0][i])
+        require(
+            pieces
+            and (len(pieces) == 1 or verified)
+            and (
+                dist(a, pieces[0][0]) < e
+                or (verified and edge.get("trim") and dist(a, pieces[0][0]) < 4 * e)
+            )
+            and dist(b, pieces[-1][1]) < e
+            and all(dist(x[1], y[0]) < e * 0.1 for x, y in zip(pieces, pieces[1:])),
+            "分段原笔不连续或超出汇流点",
+        )
+        for j, (p, q, n) in enumerate(pieces):
+            part = dict(
+                edge,
+                a=list(a if not j else joint(p)),
+                b=list(b if j + 1 == len(pieces) else joint(q)),
+            )
+            if n in directed:
+                require(
+                    all(
+                        dist(directed[n][side], part[side]) < e * 0.1
+                        for side in ("a", "b")
+                    ),
+                    "主管分段反向或端点冲突",
+                )
+            else:
+                directed[n] = part
+    return [r for n, r in enumerate(old) if n not in directed], list(directed.values())
+
+
+def merge_stems(s, existing, lines, changed, *, verified=False):
     """分支从主管中段接入时，按实接位置分割，保留未走过的余段。"""
     from corridor import axis, network
     from ink_view import ink
@@ -291,20 +350,10 @@ def merge_stems(s, existing, lines, changed):
         old = [r for r in existing if r["id"] == key]
         require(old and not any(e["flow"] for e in old), "不能覆写有向原管")
         if len(old) > 1:
-            # 同一原笔的折线已按汇流点切开时，只替换两端都匹配的子段。
-            remaining = list(old)
-            for edge in (v for v in lines if v["id"] == key and not v.get("bridge")):
-                same = [
-                    r
-                    for r in remaining
-                    if any(
-                        max(dist(edge["a"], r[a]), dist(edge["b"], r[b])) < net.e
-                        for a, b in [("a", "b"), ("b", "a")]
-                    )
-                ]
-                require(len(same) == 1, "分段原笔端点不唯一或跨过了汇流点")
-                remaining.remove(same[0])
-            lines.extend(remaining)
+            # 逐段保留实接汇流点。不同支路共用的主管只出现一次。
+            selected = [r for r in lines if r["id"] == key and not r.get("bridge")]
+            remaining, directed = split_stems(old, selected, net.e, verified)
+            lines = [r for r in lines if r not in selected] + directed + remaining
             continue
         base = old[0]
         a, b = base["a"], base["b"]
@@ -396,7 +445,7 @@ def verified_lines(s, objects, existing):
             )
             if e not in lines:
                 lines.append(e)
-    return merge_stems(s, existing, lines, changed) if changed else lines
+    return merge_stems(s, existing, lines, changed, verified=True) if changed else lines
 
 
 def feedback(s, op, seen):

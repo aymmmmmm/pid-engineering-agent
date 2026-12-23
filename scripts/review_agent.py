@@ -53,6 +53,7 @@ LABELS = {
     "strokes": "查看原笔",
     "forms": "检索主体",
     "ports": "核对管口",
+    "mouths": "查看候选管口和相接原笔",
     "residual": "检查未归属笔画",
     "trace": "追踪管线",
     "audit": "核对缺项",

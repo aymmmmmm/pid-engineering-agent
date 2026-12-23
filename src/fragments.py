@@ -1,5 +1,6 @@
 """局部选笔与重新分组。保留原笔编号和变更前的正式图。"""
 
+from compound import equipment_layer, trunk_layer
 from math import dist
 from commit_raw import require
 from runtime import union, dimensions, contains
@@ -53,6 +54,21 @@ def groups(m):
             ]
             ids = sorted(set(inside + items))
             body = nozzle_groups(m, ids)
+            if (
+                len(ids) <= 80
+                and equipment_layer(m.s.paths[seed])
+                and any(
+                    trunk_layer(m.s.paths[j])
+                    and any(
+                        hits(p, m.v[k], m.tol * 0.6)
+                        for k in ids
+                        for p in (m.v[j][0], m.v[j][-1])
+                    )
+                    for j in m.axes
+                    if j in m.v and within(m.box[j], b, m.tol)
+                )
+            ):
+                body = ids
             if body:
                 for k in body:
                     choices[k] = body

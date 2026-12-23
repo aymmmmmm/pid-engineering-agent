@@ -1,5 +1,6 @@
 """按指定范围展示原笔、相贴的短笔和长直笔，不依赖工程对象库或管网。"""
 
+from compound import equipment_layer
 from io import BytesIO
 from math import dist
 import re
@@ -193,7 +194,9 @@ class Ink:
                 continue
             w, h = dimensions(p["bbox"])
             size = max(w, h)
-            if size < self.tol * 0.85:
+            if size < self.tol * 0.85 and not (
+                equipment_layer(p) and size > self.tol * 0.08
+            ):
                 continue
             lyr = p.get("layer") or ""
             if SIGNAL.search(lyr) and not (

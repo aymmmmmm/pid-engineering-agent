@@ -1,5 +1,6 @@
 """从指定主体沿原笔端点探索。间隔与跨越只返回证据，类别由调用者判读。"""
 
+from compound import trunk_layer
 from collections import defaultdict, deque
 from math import dist
 from runtime import center, contains, dimensions, union
@@ -94,6 +95,9 @@ def band_axes(m, e):
 
 def outlet_frames(m, e):
     """双侧平行线及两端同向折角组成的接续框，返回接入凹角和全部笔号。"""
+    from compound import discharge_marks
+
+    yield from discharge_marks(m, e)
     yield from split_frames(m, e)
     sides = defaultdict(list)
     for k, (i, t, x, y) in m.axes.items():
@@ -171,7 +175,7 @@ class Network:
         markers = [
             (j, i, sign, q)
             for j, i, sign, q in self.exits
-            if m.s.paths[j]["fill"] != "none"
+            if j not in self.frames and m.s.paths[j]["fill"] != "none"
         ]
         self.band_axes = band_axes(m, self.e)
         paired = set()
@@ -201,12 +205,17 @@ class Network:
                     continue
                 pairs = list(zip(v, v[1:]))
             for a, b in pairs:
-                if dist(a, b) < m.span * 0.006:
+                trunk = (
+                    trunk_layer(p)
+                    and (p.get("strokeWidth") or 0) >= m.tol
+                    and dist(a, b) > self.e * 2.2
+                )
+                if dist(a, b) < m.span * 0.006 and not trunk:
                     if k not in m.axes or dist(a, b) < m.tol * 3.2:
                         continue
                     if (
                         p.get("layer")
-                        and p.get("strokeWidth", 0) < m.tol
+                        and (p.get("strokeWidth") or 0) < m.tol
                         and "PRIM" not in p["layer"]
                     ):
                         continue
@@ -369,6 +378,9 @@ class Network:
             if len(ids) > 40:
                 return []
             groups.append((ids, pt(i, left, t), pt(i, right, t)))
+        from compound import combine
+
+        groups = combine(m, groups, i, e)
         if a[i] > b[i]:
             groups = [(p, y, x) for p, x, y in reversed(groups)]
         return groups
@@ -427,14 +439,29 @@ class Network:
             if (y[i] - x[i]) * sign < 0:
                 x, y = y, x
             gap = (x[i] - b[i]) * sign
-            if self.e < gap < self.m.span * 0.033:
+            if self.e < gap < self.m.span * 0.065:
                 nexts.append((gap, j, x, y))
         if k in self.band_axes and any(j in self.band_axes for _, j, _, _ in nexts):
             nexts = [row for row in nexts if row[1] in self.band_axes]
         for gap, j, x, y in sorted(nexts)[:2]:
             if gap > min(nexts)[0] + self.e:
                 break
+            from compound import line_label
+
+            label = line_label(self.m, b, x, i, self.e)
+            if label:
+                yield ("line", j, y, x, [([], b, x, label)])
+                continue
+            if gap >= self.m.span * 0.033:
+                continue
             cut = self.gap(b, x) or self.enclosed(b, x)
+            if not cut and j not in self.band_axes:
+                from compound import buried_face
+
+                overlap = buried_face(self.m, b, x, y, self.e)
+                if overlap:
+                    pen, x = overlap
+                    cut = [([pen], b, x)]
             if cut:
                 yield ("line", j, y, x, cut)
             elif gap < self.m.span * 0.012:
