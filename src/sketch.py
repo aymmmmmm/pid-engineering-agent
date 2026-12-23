@@ -223,6 +223,9 @@ def make(m, op):
         for j, group, box in m.shapes():
             if j in ids or not curved(m, group):
                 continue
+            # 仪表圆圈和开口曲线配管嘴的壳体不构成同形竞争。
+            if joined_shell(m, ids) != joined_shell(m, group):
+                continue
             if all(0.7 < a / c < 1.45 for a, c in zip(dimensions(b), dimensions(box))):
                 require(
                     dist(center(q["bbox"]), center(b)) + m.tol
@@ -326,7 +329,7 @@ def layout(m, b, ids):
     return (round(w / m.span * 500), round(h / m.span * 500), curved(m, ids), len(ids))
 
 
-def gallery(s, image, seen, rect, offset):
+def gallery(s, image, seen, rect, offset, *, repeated=False):
     from corridor import network
     from navigate import starts
 
@@ -354,13 +357,19 @@ def gallery(s, image, seen, rect, offset):
         if tuple(ids) in used:
             continue
         used.add(tuple(ids))
-        code = layout(m, b, ids)
+        if repeated:
+            from fragments import fingerprint
+
+            code = fingerprint(m, ids)
+        else:
+            code = layout(m, b, ids)
         counts[code] = counts.get(code, 0) + 1
         rows[k] = (ids, b, code, net.neighbors(ids, b))
 
     def rank(k):
         ids, b, code, ends = rows[k]
         return (
+            bool(repeated and ends and starts(net, ids, b)),
             bool(
                 ends
                 and any(
@@ -374,7 +383,7 @@ def gallery(s, image, seen, rect, offset):
             any(j in m.bands for j in ends),
             bool(ends),
             bool(counts[code] > 1),
-            code[2],
+            curved(m, ids) if repeated else code[2],
             len(ids) > 1,
             min(dimensions(b)),
             -k,
@@ -382,7 +391,20 @@ def gallery(s, image, seen, rect, offset):
 
     items = {}
     boxes = {}
-    for k in sorted(rows, key=rank, reverse=True)[offset : offset + 16]:
+    ordered = sorted(rows, key=rank, reverse=True)
+    families = {}
+    if repeated:
+        for k in ordered:
+            code = rows[k][2]
+            if counts[code] >= 2:
+                families.setdefault(code, []).append(k)
+        ordered = [
+            k
+            for j in range(0, max(counts.values(), default=0), 6)
+            for family in families.values()
+            for k in family[j : j + 6]
+        ]
+    for k in ordered[offset : offset + 16]:
         ids, b, code, ends = rows[k]
         items[k] = dict(
             pens=ids,
@@ -393,12 +415,25 @@ def gallery(s, image, seen, rect, offset):
             ports=[k for k, a, c in starts(net, ids, b)],
             text=list(dict.fromkeys(q["text"] for q in matches(m, b)))[:5],
         )
+        if repeated:
+            items[k]["family"] = families[code][0]
+            items[k]["layers"] = list(
+                dict.fromkeys(s.paths[j].get("layer", "") for j in ids)
+            )[:4]
         boxes[k] = dict(box=b)
         seen.update(ids)
         seen.update(ends)
     return dict(
         items=items,
-        total=len(rows),
+        total=len(ordered),
         offset=offset,
         guide="上方数字为 item，绿色框内是原笔组，touch 为接触笔，不表示已连通。按原图与同形组自行分类。",
     ), montage(image, s, boxes, symbols=boxes) if boxes else None
+
+
+def patterns(s, image, seen, offset):
+    data, photo = gallery(s, image, seen, [0, 0, 100, 100], offset, repeated=True)
+    data["guide"] = (
+        "family 相同只说明笔数和相对轮廓相近。对照外接管、内部文字和位号区分用途。按 item、pens 保存真正设备，勿将同形仪表或电机直接建成泵。"
+    )
+    return data, photo

@@ -1,0 +1,326 @@
+"""按原册页码调查项目。图例和实例都是证据，不直接改动工程图。"""
+
+from collections import Counter
+from pathlib import Path
+import re
+import shutil
+
+import pymupdf as fitz
+
+from commit_raw import require
+from vision import read, save, digest
+
+BOOK_TOOLS = {"catalog", "plate", "patterns", "learn", "recall"}
+KEYWORDS = re.compile(
+    r"LEGEND|SYMBOLOGY|SYMBOLS|ABBREVIATIONS|P\s*&\s*ID|INSTRUMENTATION DIAGRAM|图例|符号|仪表流程",
+    re.I,
+)
+
+
+def page_id(page):
+    matrix = fitz.Matrix(1, 1)
+    return digest(page.get_pixmap(matrix=matrix, colorspace=fitz.csGRAY).samples)
+
+
+def attach(root, pdf, page, book=None, sheet=None, prior=None):
+    """原册与识别用单页独立保存。禁止挂错工程或串用不同版本的知识。"""
+    require(
+        bool(book) == (sheet is not None) and (sheet is None or sheet > 0),
+        "原册与原册页码须一起提供",
+    )
+    source = Path(book or pdf)
+    target = sheet or page
+    with fitz.open(source) as doc, fitz.open(pdf) as sample:
+        require(1 <= target <= len(doc) and 1 <= page <= len(sample), "页码超出范围")
+        require(book or len(doc) == 1, "单页调查需提供抽取的单页 PDF")
+        require(
+            page_id(doc[target - 1]) == page_id(sample[page - 1]), "原册与输入页不一致"
+        )
+        conf = dict(book=digest(source.read_bytes()), target=target, count=len(doc))
+    if prior:
+        memory = read(prior)
+        require(book and memory["book"] == conf["book"], "不能跨图册导入项目知识")
+        check_memory(memory, conf)
+        save(root / "prior.json", memory)
+        conf["prior"] = digest((root / "prior.json").read_bytes())
+    shutil.copyfile(source, root / "book.pdf")
+    save(root / "book.json", conf)
+
+
+def check_memory(memory, conf):
+    versions = Counter()
+    for row in memory["history"]:
+        name = row["name"]
+        versions[name] += 1
+        require(
+            row["version"] == versions[name] and row["evidence"], "知识版本或来源不完整"
+        )
+        for ref in row["evidence"]:
+            require(1 <= ref["page"] <= conf["count"] and ref["image"], "证据页无效")
+
+
+def index_book(path):
+    """按原生文字和目录检索。没有文字的页仍可按页码打开原图。"""
+    rows = []
+    with fitz.open(path) as doc:
+        bookmarks = {n: t for _, t, n in doc.get_toc()}
+        for page in doc:
+            n = page.number + 1
+            lines = [
+                " ".join(line.split())
+                for line in page.get_text().splitlines()
+                if line.strip()
+            ]
+            hits = [v[:108] for v in lines if KEYWORDS.search(v)]
+            head = " ".join([bookmarks.get(n, ""), *hits[:3], *lines[:2]])
+            rows.append(
+                dict(
+                    page=n,
+                    title=head.strip()[:170],
+                    text=" ".join(lines),
+                    hints=bool(hits),
+                )
+            )
+    return rows
+
+
+def lookup(rows, target, query, offset):
+    require(0 <= offset and len(query) <= 100, "检查检索词和起点")
+    found = []
+    query = query.strip().upper()
+    for row in rows:
+        text = row["text"]
+        pos = text.upper().find(query)
+        if query and pos < 0 and query not in row["title"].upper():
+            continue
+        info = dict(page=row["page"], title=row["title"] or "无原生文字")
+        if query and pos >= 0:
+            info["context"] = text[max(0, pos - 38) : pos + 100]
+        pid = bool(
+            re.search(
+                r"P\s*&\s*ID|INSTRUMENTATION DIAGRAM|仪表流程", row["title"], re.I
+            )
+        )
+        score = 4 if row["page"] == target else int(row["hints"]) + 2 * int(pid)
+        found.append((-score, info))
+    found.sort(key=lambda r: r[0])
+    return dict(
+        target=target,
+        count=len(rows),
+        hits=len(found),
+        pages=[v for _, v in found[offset : offset + 22]],
+    )
+
+
+def show_page(path, page, rect):
+    require(
+        len(rect) == 4
+        and 0 <= rect[0] < rect[2] <= 100
+        and 0 <= rect[1] < rect[3] <= 100,
+        "rect 用四个页面百分数",
+    )
+    with fitz.open(path) as doc:
+        require(1 <= page <= len(doc), "图册页码无效")
+        p = doc[page - 1]
+        w, h = p.rect.width, p.rect.height
+        box = fitz.Rect(
+            *(v * (w if i % 2 == 0 else h) / 100 for i, v in enumerate(rect))
+        )
+        scale = min(10, 1500 / max(box.width, box.height))
+        png = p.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=box).tobytes("png")
+        words = p.get_text("words", clip=box * p.derotation_matrix)
+        text = " ".join(v[4] for v in words)
+        notes = re.findall(
+            r".{0,24}(?:REFER TO|LEGEND|TAGS? ASSOCIATED|PREFIX|图例).{0,160}",
+            text,
+            re.I,
+        )
+        return dict(page=page, rect=rect, text=text[:1150], notes=notes[:5]), png
+
+
+class Book:
+    def __init__(self, root):
+        self.root = root
+        self.conf = read(root / "book.json")
+        self.path = root / "book.pdf"
+        require(digest(self.path.read_bytes()) == self.conf["book"], "原册摘要不符")
+        self.index = None
+        self.memory = dict(book=self.conf["book"], history=[])
+        if "prior" in self.conf:
+            prior = root / "prior.json"
+            require(
+                digest(prior.read_bytes()) == self.conf["prior"], "项目知识来源已变更"
+            )
+            self.memory = read(prior)
+            require(self.memory["book"] == self.conf["book"], "项目不符")
+            check_memory(self.memory, self.conf)
+        self.write()
+
+    def write(self):
+        save(self.root / "knowledge.json", self.memory)
+
+    def current(self):
+        return {r["name"]: r for r in self.memory["history"]}
+
+    def recall(self):
+        return [
+            dict(
+                name=r["name"],
+                version=r["version"],
+                rule=r["rule"],
+                state=r["state"],
+                pages=sorted({e["page"] for e in r["evidence"]}),
+            )
+            for r in self.current().values()
+        ]
+
+    def learn(self, changes, history, delivered):
+        current = self.current()
+        viewed = {
+            i: h
+            for i, h in enumerate(history, 1)
+            if h.get("image")
+            and h["image"] in delivered
+            and h["tool"]
+            in (
+                "plate",
+                "patterns",
+                "gallery",
+                "zoom",
+                "advance",
+                "inspect",
+                "read_area",
+                "dissect",
+                "overview",
+            )
+        }
+        hint = "只能引用已送达的图像 step：" + str(list(viewed)[-12:])
+        require(1 <= len(changes) <= 8, "每批一至八项")
+        additions = []
+        for change in changes:
+            require(
+                isinstance(change, dict)
+                and all(
+                    isinstance(change.get(k), str) for k in ("name", "state", "rule")
+                )
+                and isinstance(change.get("steps"), list),
+                "知识需填写 name,rule,state,steps",
+            )
+            name, rule = change["name"].strip(), change["rule"].strip()
+            state = change["state"]
+            require(
+                0 < len(name) <= 50
+                and 0 < len(rule) <= 320
+                and state in ("图例", "推断", "待核", "撤回"),
+                "检查名称、规则和状态",
+            )
+            old = current.get(name)
+            require(
+                not old or (old["rule"], old["state"]) != (rule, state),
+                "同名知识已有相同内容",
+            )
+            refs = []
+            for step in dict.fromkeys(change["steps"]):
+                require(type(step) == int and step in viewed, hint)
+                h = viewed[step]
+                refs.append(
+                    dict(
+                        page=h["result"].get("page", self.conf["target"]),
+                        step=step,
+                        tool=h["tool"],
+                        image=h["image"],
+                        rect=h["args"].get("rect"),
+                        target=self.conf["target"],
+                    )
+                )
+            require(1 <= len(refs) <= 8, "每条规则须有一至八份图面证据")
+            require(
+                state != "图例" or any(r["tool"] == "plate" for r in refs),
+                "图例须引用原页",
+            )
+            require(
+                not old
+                or state == "撤回"
+                or any(
+                    e["image"] not in {a["image"] for a in old["evidence"]}
+                    for e in refs
+                ),
+                "修订须提供新的图面证据",
+            )
+            require(state != "撤回" or old, "只能撤回已有结论")
+            item = dict(
+                name=name,
+                state=state,
+                rule=rule,
+                version=old["version"] + 1 if old else 1,
+                evidence=refs,
+            )
+            current[name] = item
+            additions.append(item)
+        self.memory["history"].extend(additions)
+        self.write()
+        return dict(
+            saved=[[r["name"], r["version"]] for r in additions], current=self.recall()
+        )
+
+    def invoke(self, workspace, name, args):
+        n = self.conf["target"]
+        if name == "catalog":
+            if self.index is None:
+                self.index = index_book(self.path)
+            return dict(
+                lookup(self.index, n, args["query"], args["offset"]),
+                knowledge=self.recall(),
+            ), None
+        if name == "learn":
+            return self.learn(
+                args["changes"], workspace.history, workspace.delivered()
+            ), None
+        if name == "recall":
+            return dict(current=self.recall()), None
+        if name == "plate":
+            info, pic = show_page(self.path, args["page"], args["rect"])
+        else:
+            from sketch import patterns
+
+            info, pic = patterns(
+                workspace.s, workspace.image, workspace.ink_seen, args["offset"]
+            )
+            info["page"] = n
+        info["step"] = len(workspace.history) + 1
+        return info, pic
+
+
+def pending_trials(s, graph, steps):
+    """把已到达的路径对应回唯一的主体。走法、方向和最终保留均由模型选择。"""
+    from navigate import open_ports
+
+    ports = open_ports(s, graph, set(), {})
+    ready = []
+    for step in steps:
+        for row in [step] if step.get("exit") else step.get("previousExits", []):
+            starts = [k for k, obj in ports.items() if row["trail"][0] in obj["ports"]]
+            if len(starts) == 1:
+                item = dict(
+                    item=starts[0],
+                    trail=row["trail"],
+                    exit=row["exit"],
+                    stops=row["stops"],
+                )
+                if not row["stops"]:
+                    item["types"] = []
+                if item not in ready:
+                    ready.append(item)
+    return ready
+
+
+def label_index(rows, target):
+    """脚本只在当前对象已有多个可用位号时用其他页的原文消歧。"""
+    support = {}
+    for row in rows:
+        if row["page"] == target:
+            continue
+        for word in re.findall(r"\b[A-Z0-9]+(?:[-_][A-Z0-9]+)+\b", row["text"].upper()):
+            if any(ch.isdigit() for ch in word):
+                support.setdefault(word, set()).add(row["page"])
+    return {k: sorted(v) for k, v in sorted(support.items())}

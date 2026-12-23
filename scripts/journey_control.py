@@ -75,7 +75,7 @@ def alternatives(net, ids, box):
     return options, len(paths), limited or bool(pending)
 
 
-def run(s, g, log):
+def run(s, g, log, support=None):
     m = ink(s)
     net = network(m)
     seen = set()
@@ -108,6 +108,17 @@ def run(s, g, log):
         specific = {tag for tag in tags if not re.fullmatch(r"(?i)PUMP[ #]*\d+", tag)}
         if len(specific) == 1:
             tags = specific
+        if support and len(tags) > 1:
+            shared = {t for t in tags if t.upper() in support}
+            if len(shared) == 1:
+                tags = shared
+                log.append(
+                    dict(
+                        item=k,
+                        crossPageTag=next(iter(shared)),
+                        pages=support[next(iter(shared)).upper()],
+                    )
+                )
         if len(tags) == 1:
             try:
                 op["tag"] = next(iter(tags))

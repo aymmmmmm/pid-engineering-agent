@@ -69,6 +69,12 @@ def verify(root):
         for name in ("raw-paths.json", "source.png", "start.json"):
             shutil.copyfile(root / name, work / name)
         require(status.get("reviewProtocol") in (None, PROTOCOL), "不支持的验收协议")
+        if "project" in status:
+            require(status["project"] == read(root / "book.json"), "图册输入变化")
+            for name in ["book.json", "book.pdf"] + (
+                ["prior.json"] if "prior" in status["project"] else []
+            ):
+                shutil.copyfile(root / name, work / name)
         session = Workspace(
             work,
             strict=status.get("reviewProtocol") == PROTOCOL,
@@ -143,6 +149,11 @@ def verify(root):
                     last_image = record["image"]
                 idx += 1
         session.image.close()
+        if "project" in status:
+            require(
+                read(root / "knowledge.json") == read(work / "knowledge.json"),
+                "项目知识与操作回放不符",
+            )
         require(
             idx == len(history) and session.d.finished and not session.missing(),
             "缺少提交或复核范围不全",

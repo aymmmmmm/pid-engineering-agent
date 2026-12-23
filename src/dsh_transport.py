@@ -192,6 +192,15 @@ def repeated_call(history):
     prev, last = history[-2:]
     name = last["tool"]
     if (
+        name == prev["tool"] == "advance"
+        and prev["version"] == last["version"]
+        and all(
+            any(t.get("previousExits") for t in r["result"].get("steps", []))
+            for r in (prev, last)
+        )
+    ):
+        return "mcp__pid__advance"
+    if (
         name == "draft"
         and prev["tool"] == name
         and prev["version"] == last["version"]
@@ -260,7 +269,7 @@ class Gateway:
         timeout = self.deadline - time.monotonic()
         if left <= 0 or timeout <= 0:
             raise RuntimeError("模型请求次数或用时已达上限")
-        tools = set() if (self.root / "submitted.json").exists() else self.tools
+        tools = set() if (self.root / "submitted.json").exists() else self.tools.copy()
         state = self.root / "state.json"
         history = read(self.root / "history.json") if state.exists() else []
         if tools and state.exists():
@@ -273,6 +282,25 @@ class Gateway:
             repeated = repeated_call(history)
             if repeated and left > reserve + 2:
                 tools = tools - {repeated}
+            if "mcp__pid__learn" in tools and left > reserve + 12:
+                # 调查时先查目录和原图，再对照同页样本。允许证据不足时记待核。
+                seen = {r["tool"] for r in history if "rejected" not in r["result"]}
+                if len(history) < 10:
+                    if "plate" not in seen:
+                        tools &= {"mcp__pid__catalog", "mcp__pid__plate"}
+                    elif "learn" not in seen:
+                        tools &= {
+                            "mcp__pid__catalog",
+                            "mcp__pid__plate",
+                            "mcp__pid__learn",
+                            "mcp__pid__recall",
+                        }
+                    elif "patterns" not in seen:
+                        tools &= {
+                            "mcp__pid__patterns",
+                            "mcp__pid__plate",
+                            "mcp__pid__recall",
+                        }
             if left <= 9:
                 tools = tools - {
                     "mcp__pid__draft",
@@ -290,6 +318,8 @@ class Gateway:
                     | ({"measure"} if measure else set())
                 )
                 tools = {"mcp__pid__" + name for name in (required or {"submit"})}
+        if not history and "mcp__pid__learn" in tools:
+            tools = {"mcp__pid__catalog"}
         payload, image = convert(body, tools, left)
         if (self.root / "submitted.json").exists():
             payload["messages"].append(
@@ -368,6 +398,20 @@ class Gateway:
             if history and "mcp__pid__draft" in tools and not pending:
                 observed = history[-1]
                 data = observed["result"]
+                if observed["tool"] == "catalog":
+                    payload["messages"][-1]["content"] += (
+                        " 按专业选图例或相关图号用 plate 看原图。若只见引用，查目标页说明或用位号检索其他页，不得套用其他专业图例。"
+                    )
+                if observed["tool"] == "patterns":
+                    payload["messages"][-1]["content"] += (
+                        " 先用 learn 引用 patterns 返回的 step，与先前同名规则比较并修订，再用 draft 按完整 pens 建泵。"
+                    )
+                if observed["tool"] == "learn" and data.get("saved"):
+                    payload["messages"][-1]["content"] += (
+                        " 已对照原笔。按当前有效规则直接用 draft 试装主体或路线，必要时再查图。"
+                        if any(t["tool"] == "patterns" for t in history)
+                        else " 接下来 patterns 对照工艺图的重复部件，再按同名规则修订。"
+                    )
                 if observed["tool"] == "overview" and "textPercent" in data:
                     payload["messages"][-1]["content"] += (
                         " 先根据图签、图例、标题、工艺区、流向和信号区判断画法，调用 gallery 查看实际工艺区或全图。"
@@ -390,6 +434,10 @@ class Gateway:
                 if observed["tool"] in ("advance", "navigate"):
                     payload["messages"][-1]["content"] += (
                         " 已有 exit 的试装，断路检查最近分支或按 openPorts 更改起点。其余未完路线从 next 选真实去向，每次只追加一个键，批量 advance。优先沿主工艺流经计量仪表而非旁通，区分不同用途出口。到 exit 后批量 draft kind=journey,item=原泵编号,trail=已走数组,types=按 stops 顺序。按局部原图逐项判读，斜板和双三角 valve，异径 reducer，流量计 meter。"
+                    )
+                if observed["tool"] == "advance" and data.get("ready"):
+                    payload["messages"][-1]["content"] += (
+                        " ready 仅来自已走到的出口。原样复制 ready.trail，不要用 lines 替代，不要追加出口号。逐条核对，用 draft 试装符合图面的 journey，空 stops 必须填 types=[]，多台泵分别处理。"
                     )
                 if observed["tool"] == "ink_view":
                     payload["messages"][-1]["content"] += (

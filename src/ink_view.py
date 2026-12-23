@@ -131,10 +131,54 @@ class Ink:
         self.axes.update({i: ax for i, j, ax in pairs})
         self.scan()
         self.cluster()
+        self.close_pairs()
         from pen_parts import PartLookup
 
         self.box = PartLookup(self.box, s.paths, "bbox")
         self.v = PartLookup(self.v, s.paths, "points")
+
+    def close_pairs(self):
+        """不同图层的孤立曲线和折线只有两端都吻合才可配对。"""
+        from collections import defaultdict
+
+        eps = self.tol * 0.35
+        singles = {
+            k: v
+            for k, v in self.v.items()
+            if len(v) >= 3
+            and self.groups.get(k) == [k]
+            and dist(v[0], v[-1]) > self.tol
+        }
+        ends = defaultdict(list)
+
+        def cell(pt):
+            return tuple(int(a // eps) for a in pt)
+
+        for k, v in singles.items():
+            for point in (v[0], v[-1]):
+                ends[cell(point)].append(k)
+        pairs = defaultdict(set)
+        for k, v in singles.items():
+            if "C" not in self.s.paths[k]["commands"]:
+                continue
+            x, y = cell(v[0])
+            for i in range(x - 1, x + 2):
+                for j in range(y - 1, y + 2):
+                    for other in ends.get((i, j), ()):
+                        if "C" in self.s.paths[other]["commands"]:
+                            continue
+                        u = singles[other]
+                        if any(
+                            dist(v[0], a) < eps and dist(v[-1], b) < eps
+                            for a, b in [(u[0], u[-1]), (u[-1], u[0])]
+                        ):
+                            pairs[k].add(other)
+                            pairs[other].add(k)
+        for k, neighbors in pairs.items():
+            if len(neighbors) == 1 and "C" in self.s.paths[k]["commands"]:
+                other = next(iter(neighbors))
+                if len(pairs[other]) == 1:
+                    self.groups[k] = self.groups[other] = [k, other]
 
     def scan(self):
         paired = set(self.bands) | set(self.bands.values())

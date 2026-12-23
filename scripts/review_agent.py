@@ -5,6 +5,11 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "catalog": "检索图册",
+    "plate": "查阅图册原页",
+    "patterns": "比较重复结构",
+    "learn": "记录或修订项目画法",
+    "recall": "查阅已记录的画法",
     "advance": "核对不同管口的分支与沿途部件",
     "divide": "拆分单条原笔并查看线段与曲线",
     "dissect": "核对原笔分组、接点与同形符号",
