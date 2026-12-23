@@ -18,10 +18,10 @@ def signed(k, a, b):
 def initial(net, k, a, b):
     # 折线首尾同号时，以两端在主轴上的相对位置决定进入方向。
     v = net.m.v.get(k, [])
-    if k in net.detached:
-        return (k if (v[-1][0], v[-1][1]) > (v[0][0], v[0][1]) else -k) * (
-            1 if dist(a, v[0]) < net.e else -1
-        )
+    if len(v) >= 3 and (k in net.detached or k in getattr(net, "bends", set())):
+        i = axis(v[0], v[-1])
+        return (k if v[-1][i] > v[0][i] else -k) * (1 if dist(a, v[0]) < net.e else -1)
+
     return signed(k, a, b)
 
 
@@ -31,7 +31,10 @@ def starts(net, ids, box):
         for k, x, y in net.port_segments()
         if k not in ids
         for a, b in [(x, y), (y, x)]
-        if (k not in net.detached or a in (net.m.v[k][0], net.m.v[k][-1]))
+        if (
+            (k not in net.detached and k not in getattr(net, "bends", set()))
+            or a in (net.m.v[k][0], net.m.v[k][-1])
+        )
         and contains(box, *a, net.e)
         and (
             not contains(box, *b, net.e)
@@ -63,10 +66,15 @@ def follow(net, trail, *, reverse=False):
         for a, b in [(x, y), (y, x)]
         if initial(net, k, a, b) == start
         and (
-            k not in net.recovered
+            k not in getattr(net, "bends", set())
+            and k not in net.recovered
             or not any(j == k and dist(z, b) > net.e for j, z in net.contact(a))
         )
     ]
+    if len(segments) > 1:
+        # 同向的两段直角折管只允许从开口端开始。
+        ends = [p for j, x, y in net.runs if j == abs(start) for p in (x, y)]
+        segments = [(x, y) for x, y in segments if ends.count(x) == 1]
     require(len(segments) == 1, "起始笔应是方向唯一的直线")
     a, b = segments[0]
     k = abs(start)
@@ -229,6 +237,31 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
     ) if photos and collect is None else None
 
 
+def frontier(m, at, seen):
+    """列出断点周围可调查的原笔。接近不代表连通。"""
+    x, y = at
+
+    def distance(box):
+        a, b, c, d = box
+        return max(0, a - x, x - c, b - y, y - d)
+
+    near = sorted(
+        (distance(m.box[j]), j) for j in m.v if distance(m.box[j]) <= m.tol * 10
+    )
+    rows = []
+    for _, j in near[:16]:
+        seen.add(j)
+        rows.append(
+            dict(
+                pen=j,
+                box=[round(v, 1) for v in m.box[j]],
+                layer=m.s.paths[j].get("layer"),
+                straight=j in m.axes,
+            )
+        )
+    return rows
+
+
 def advance(s, image, seen, trails, read_paths):
     """同时观察多处管口。仅返回调用者选择后的下一处决策，不搜索终点。"""
     require(
@@ -241,10 +274,38 @@ def advance(s, image, seen, trails, read_paths):
         try:
             row, _ = navigate(s, image, seen, trail, read_paths, local)
         except (ValueError, TypeError, KeyError, IndexError) as error:
-            rows.append(dict(trail=trail, rejected=str(error)))
+            failure = dict(trail=trail, rejected=str(error))
+            if (
+                isinstance(trail, list)
+                and 1 < len(trail) <= 64
+                and all(type(j) == int for j in trail)
+            ):
+                # 查回最近能重现的走法，不把失败路径登记为可提交。
+                for end in range(len(trail) - 1, max(0, len(trail) - 9), -1):
+                    try:
+                        cut = trail[:end]
+                        if abs(cut[0]) not in seen:
+                            break
+                        path, moves = follow(network(ink(s)), cut)
+                    except ValueError:
+                        continue
+                    at = path[-1][-1]
+                    failure.update(
+                        lastValid=dict(trail=cut, at=at, next=sorted(moves)),
+                        frontier=frontier(ink(s), at, seen),
+                        view=-rank,
+                    )
+                    x, y = at
+                    radius = ink(s).span * 0.022
+                    photos[-rank] = dict(
+                        box=[x - radius, y - radius, x + radius, y + radius]
+                    )
+                    break
+            rows.append(failure)
             continue
         row.pop("guide")
         if not row["next"] and not row["exit"]:
+            row["frontier"] = frontier(ink(s), row["at"], seen)
             row["blocked"] = (
                 "这里无可走的分支，回到 openPorts 或最近分支重新选择。不要编造笔号。"
             )
@@ -359,11 +420,22 @@ def open_ports(s, graph, seen, failures):
     from sheet import number
 
     for obj in graph["objects"]:
-        if not obj.get("sketch") or obj.get("ports"):
+        if not obj.get("sketch") or (
+            obj.get("ports") and not obj.get("independentOutlet")
+        ):
             continue
         item = number(obj["id"])
         ids = [number(v) for v in obj["paths"]]
         ends = starts(net, ids, obj["bbox"])
+        if obj.get("independentOutlet"):
+            ends = [
+                (j, a, b)
+                for j, a, b in ends
+                if any(
+                    dist(p["point"], a) < net.e and p["source"] == s.paths[abs(j)]["id"]
+                    for p in obj["ports"]
+                )
+            ]
         seen.update(abs(j) for j, _, _ in ends)
         rows[item] = dict(
             tag=obj["tag"],

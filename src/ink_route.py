@@ -436,6 +436,7 @@ def standalone(s, g, op, seen):
         if abs(u - a) < m.tol and any(hits(p, m.v[z], m.tol) for z in outline(m, obj)):
             options.append(list(p))
     require(len(options) == 1, "所选直笔与泵壳未在单一管口实接")
+    obj.update(sketch=True, independentOutlet=True)
     obj["ports"].append(
         dict(source=s.paths[j]["id"], point=options[0], direction="out")
     )

@@ -8,6 +8,7 @@ import shutil
 import pymupdf as fitz
 
 from commit_raw import require
+from legend_rows import citations, read_rows, select_rows, conflicts
 from vision import read, save, digest
 
 BOOK_TOOLS = {
@@ -49,6 +50,19 @@ def attach(root, pdf, page, book=None, sheet=None, prior=None):
         memory = read(prior)
         require(book and memory["book"] == conf["book"], "不能跨图册导入项目知识")
         check_memory(memory, conf)
+        if "validation" in memory:
+            from transfer import mask
+
+            require(
+                memory["validation"] == target
+                and digest(mask(source, target)) == memory["previousBook"]
+                and all(
+                    e["page"] != target
+                    for row in memory["history"]
+                    for e in row["evidence"]
+                ),
+                "验证页或学习来源不符",
+            )
         if "heldOut" in memory:
             require(
                 memory["heldOut"] == target
@@ -198,7 +212,12 @@ def show_page(path, page, rect):
             ImageChops.difference(x, y).getextrema()[1] > 24
             for x, y in ((r, g), (g, b), (r, b))
         )
-        legend = bool(re.search(r"LEGEND|SYMBOLOGY|SYMBOLS|图例|符号", text, re.I))
+        page_text = p.get_text() if box != p.rect else text
+        legend = bool(
+            re.search(
+                r"LEGEND|SYMBOLOGY|SYMBOLS|图例|符号", page_text + " " + text, re.I
+            )
+        )
         return dict(
             page=page,
             rect=rect,
@@ -207,6 +226,10 @@ def show_page(path, page, rect):
             ocr=ocr,
             originalColor=color,
             legendText=legend,
+            detail=box.get_area() <= p.rect.get_area() * 0.16,
+            readingAdvice="先按列标题选区域，再用 plate 放大表格局部。逐行对应符号和文字。编号规则必须选局部读出行名与范围。"
+            if legend
+            else "",
         ), png
 
 
@@ -217,6 +240,7 @@ class Book:
         self.path = root / "book.pdf"
         require(digest(self.path.read_bytes()) == self.conf["book"], "原册摘要不符")
         self.index = None
+        self.tables = {}
         self.memory = dict(
             book=self.conf.get("sourceBook", self.conf["book"]), history=[]
         )
@@ -235,6 +259,8 @@ class Book:
                 self.memory["learnedWithout"] = self.memory.pop("heldOut")
             require(self.memory["book"] == self.conf["book"], "项目不符")
             check_memory(self.memory, self.conf)
+            if "validation" in self.memory:
+                self.memory["validatedOn"] = self.memory.pop("validation")
             self.imported = {k: r["version"] for k, r in self.current().items()}
         self.write()
 
@@ -251,6 +277,7 @@ class Book:
                 version=r["version"],
                 rule=r["rule"],
                 state=r["state"],
+                **({"rows": r["rows"]} if r.get("rows") else {}),
                 pages=sorted({e["page"] for e in r["evidence"]}),
             )
             for r in self.current().values()
@@ -301,12 +328,26 @@ class Book:
                 "名称限50字，规则限512字，状态用图例、推断、待核或撤回",
             )
             old = current.get(name)
+            if "revises" in change:
+                name = change["revises"]
+                require(
+                    isinstance(name, str) and name in current, "请用要修订的规则原名"
+                )
+                old = current[name]
             require(
                 not old or (old["rule"], old["state"]) != (rule, state),
                 "同名知识已有相同内容",
             )
             refs = []
-            for step in dict.fromkeys(change["steps"]):
+            originals = []
+            for step in change["steps"]:
+                require(type(step) == int and 1 <= step <= len(history), hint)
+                event = history[step - 1]
+                if event["tool"] == "compare_views" and event.get("image") in delivered:
+                    originals.extend(v["step"] for v in event["result"]["sources"])
+                else:
+                    originals.append(step)
+            for step in dict.fromkeys(originals):
                 require(type(step) == int and step in viewed, hint)
                 h = viewed[step]
                 refs.append(
@@ -342,6 +383,12 @@ class Book:
                 version=old["version"] + 1 if old else 1,
                 evidence=refs,
             )
+            rows = citations(refs, viewed, rule, state)
+            if rows:
+                item["rows"] = rows
+            if old:
+                item["previous"] = old["version"]
+                item["replacesImported"] = old["version"] <= self.imported.get(name, 0)
             current[name] = item
             additions.append(item)
         self.memory["history"].extend(additions)
@@ -375,16 +422,41 @@ class Book:
         if name == "learn":
             from project_learning import affected
 
-            report = self.learn(
-                args["changes"], workspace.history, workspace.delivered()
+            changes = args["changes"]
+            require(
+                isinstance(changes, list) and 1 <= len(changes) <= 8, "每次一至八条知识"
             )
+            delivered = workspace.delivered()
+            saved = []
+            issues = []
+            for i, change in enumerate(changes, 1):
+                try:
+                    row = self.learn([change], workspace.history, delivered)
+                    saved.extend(row["saved"])
+                except (ValueError, TypeError, KeyError) as exc:
+                    issues.append(dict(index=i, error=str(exc)))
+            require(saved, "逐项检查未通过 " + str(issues)[:800])
+            report = dict(saved=saved, unsaved=issues, current=self.recall())
             report["recheck"] = affected(workspace.history, report["saved"])
             return report, None
         if name == "recall":
             return dict(current=self.recall()), None
         if name == "plate":
             require(args["page"] != hidden, "留出页不可查阅")
-            info, pic = show_page(self.path, args["page"], args["rect"])
+            page = args["page"]
+            info, pic = show_page(self.path, page, args["rect"])
+            if info["legendText"]:
+                if page not in self.tables:
+                    with fitz.open(self.path) as doc:
+                        self.tables[page] = read_rows(doc[page - 1])
+                prior = [r for r in self.current().values() if r["state"] == "图例"]
+                table = select_rows(self.tables[page], args["rect"], prior)
+                info["conflicts"] = [
+                    dict(name=r["name"], check=message)
+                    for r in prior
+                    for message in conflicts(table["rows"], r["rule"])
+                ][:10]
+                info["table"] = table
         else:
             from sketch import patterns
 

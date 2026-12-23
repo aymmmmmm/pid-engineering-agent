@@ -919,6 +919,9 @@ class Workspace:
             result = dict(message=result)
         if self.book and name == "patterns":
             result["compareWith"] = self.book.recall()
+            from project_learning import contrast
+
+            result["crossCheck"] = contrast(self.book, result.get("items", {}))
         if self.book and picture and isinstance(result, dict):
             result["step"] = len(self.history) + 1
         record = dict(
@@ -1050,7 +1053,7 @@ def serve(root):
 
     @server.tool()
     def learn(changes: list[dict], why: str):
-        """登记或修订本项目画法。changes 每项含 name 知识名称、rule 适用范围与判断、state 填 图例/推断/待核/撤回、steps 已看图的 step 整数数组。同名会追加版本。"""
+        """登记或修订本项目画法。changes 每项含 name 知识名称、rule 适用范围与判断、state 填 图例/推断/待核/撤回、steps 已看图的 step 整数数组。同名会追加版本。可加 revises=旧规则全名替换先前记录，明确例外，避免用不同名称掩盖矛盾。"""
         return invoke("learn", locals())
 
     @server.tool()

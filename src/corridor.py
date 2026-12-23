@@ -155,6 +155,7 @@ class Network:
         self.m = m
         self.recovered = {}
         self.detached = {}
+        self.bends = set()
         self.flange = dict(flange_pairs(m))
         self.stems = []
         self.e = m.tol * 0.8
@@ -175,6 +176,12 @@ class Network:
                 if mark:
                     self.exits.append((k, *mark))
         self.frames = {}
+        from port_repair import joined_labels
+
+        for mark, ids in joined_labels(m, self.exits):
+            self.frames[mark[0]] = ids
+            if mark not in self.exits:
+                self.exits.append(mark)
         for mark, ids in outlet_frames(m, self.e):
             self.exits.append(mark)
             self.frames[mark[0]] = ids
@@ -243,6 +250,8 @@ class Network:
                     self.detached[k] = list(zip(v, v[1:]))
                     continue
                 pairs = list(zip(v, v[1:]))
+                if selectable(m, k):
+                    self.bends.add(k)
             for a, b in pairs:
                 trunk = (
                     trunk_layer(p)
@@ -289,6 +298,10 @@ class Network:
             self.recovered[j] = dict(parent=k, command=index, kind="独立子路径")
             for x, y in [(a, b), (b, a)]:
                 self.ends[self.grid(x)].append((j, x, y))
+
+        from port_repair import taper_junctions
+
+        self.tapers = taper_junctions(self)
 
     def grid(self, p):
         return tuple(round(x / self.e) for x in p)
@@ -506,6 +519,14 @@ class Network:
                     yield ("line", j, q, b, [])
         if any((y[i] - b[i]) * sign > self.e for j, y in self.contact(b)):
             return
+        for start, pen, end, run, q in self.tapers.get(self.grid(b), []):
+            if (
+                dist(start, b) < self.e
+                and axis(b, end) == i
+                and (end[i] - b[i]) * sign > self.e
+                and run != k
+            ):
+                yield ("line", run, q, end, [([pen], b, end)])
         from port_repair import capsule
 
         # 标注中的文字也可能由直笔组成，先核实外框再查最近的直笔。

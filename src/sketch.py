@@ -183,6 +183,34 @@ def parts(m, op):
     return [k] + sorted(j for j in ids if j != k)
 
 
+def ported_outline(m, ids, b):
+    """非常规画法须有实接的两个工艺管口、闭合外形和附近设备号。"""
+    from navigate import starts
+    from corridor import network
+    from compound import trunk_layer
+
+    if not 2 <= len(ids) <= 48 or not any(
+        len(m.v.get(j, [])) >= 4 and dist(m.v[j][0], m.v[j][-1]) < m.tol * 0.3
+        for j in ids
+    ):
+        return False
+    if not any(
+        re.fullmatch(r"(?i)(?:[A-Z]{0,2}P|P[A-Z]{0,3})[-— ]?\d{2,}[A-Z]?", q["text"])
+        for q in matches(m, b)
+    ):
+        return False
+    contacts = [
+        (k, a)
+        for k, a, _ in starts(network(m), ids, b)
+        if trunk_layer(m.s.paths[abs(k)])
+    ]
+    return any(
+        abs(k) != abs(j) and dist(a, c) > m.tol * 3
+        for k, a in contacts
+        for j, c in contacts
+    )
+
+
 def make(m, op):
     ids = parts(m, op)
     kind = op["type"]
@@ -205,7 +233,8 @@ def make(m, op):
         require(
             (curved(m, ids) and (shell(m, ids) or joined_shell(m, ids)))
             or stepped(m, ids, b)
-            or supported(m, ids, b),
+            or supported(m, ids, b)
+            or ported_outline(m, ids, b),
             "请检查外壳弧线与闭合边界，暂不能确认泵可先用 symbol",
         )
         from navigate import starts
@@ -417,7 +446,7 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
                 ends
                 and any(
                     re.search(
-                        r"(?i)\b(?:[A-Z]{0,2}P|PUMP|PU|PMP)[-— #]*(?:NO[.]?)?\d",
+                        r"(?i)\b(?:[A-Z]{0,2}P|PUMP|PU|PMP|P[A-Z]{1,2})[-— #]*(?:NO[.]?)?\d",
                         q["text"],
                     )
                     for q in matches(m, b)
@@ -465,6 +494,7 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
                 and (shell(m, ids) or joined_shell(m, ids))
                 or stepped(m, ids, b)
                 or supported(m, ids, b)
+                or ported_outline(m, ids, b)
             )
             items[k]["steppedWithOppositePorts"] = stepped(m, ids, b)
             items[k]["external"] = [

@@ -473,3 +473,119 @@ def stepped(m, ids, b):
             ):
                 return True
     return False
+
+
+def taper_junctions(net):
+    """闭合异径件的两端须同轴且端面不等宽。只有远端中心实接横管才允许转入。"""
+    from corridor import axis
+    from collections import defaultdict
+
+    m, e = net.m, net.e
+    found = defaultdict(list)
+    for k, v in m.v.items():
+        if (
+            len(v) != 5
+            or dist(v[0], v[-1]) > e * 0.2
+            or max(dimensions(m.box[k])) > m.span * 0.033
+        ):
+            continue
+        for index in (0, 1):
+            a, b, c, d = v[:-1][index:] + v[:index]
+            i = 1 - axis(a, b)
+            if max(abs(a[i] - b[i]), abs(c[i] - d[i])) > e * 0.25:
+                continue
+            if (a[1 - i] - b[1 - i]) * (c[1 - i] - d[1 - i]) >= 0:
+                continue
+            if (
+                min(dist(a, b), dist(c, d)) <= e
+                or abs(dist(a, b) - dist(c, d)) <= m.tol
+            ):
+                continue
+            x, y = [
+                tuple((p[j] + q[j]) / 2 for j in (0, 1)) for p, q in ((a, b), (c, d))
+            ]
+            if abs(x[1 - i] - y[1 - i]) > e * 0.3 or abs(x[i] - y[i]) <= e:
+                continue
+            for start, end in ((x, y), (y, x)):
+                if not any(
+                    axis(start, q) == i and (q[i] - start[i]) * (end[i] - start[i]) < 0
+                    for j, q in net.contact(start)
+                ):
+                    continue
+                for j, u, w in net.runs:
+                    if axis(u, w) == i or not hits(end, [u, w], e * 0.35):
+                        continue
+                    for q in (u, w):
+                        if dist(end, q) > e:
+                            found[net.grid(start)].append((start, k, end, j, q))
+    return found
+
+
+def joined_labels(m, marks):
+    """核对箭框内的分格，或紧靠箭框背面的空心编号格。"""
+    from part_graph import boundary
+    from runtime import vertices
+
+    for k, p in m.s.paths.items():
+        if k in m.v or p.get("dash") or p["fill"] != "none":
+            continue
+        a, b = sorted(dimensions(m.box[k]))
+        if a < 3 * m.tol or not 2 * a < b < m.span * 0.09:
+            continue
+        v = boundary(p)
+        if len(v) not in (6, 8, 9) or dist(v[0], v[-1]) > m.tol * 0.25:
+            continue
+        from corridor import tip
+
+        m.v.supplement[k] = v
+        mark = tip(m, k)
+        if mark:
+            marks.append((k, *mark))
+        else:
+            del m.v.supplement[k]
+    for k, i, sign, q in list(marks):
+        v = m.v.get(k, [])
+        if len(v) not in (6, 8, 9) or dist(v[0], v[-1]) > m.tol * 0.25:
+            continue
+        box = m.box[k]
+        h = dimensions(box)[1 - i]
+        if dimensions(box)[i] < 2 * h:
+            continue
+        if len(v) > 6:
+            if any(
+                abs(a[i] - b[i]) < m.tol * 0.2
+                and abs(a[1 - i] - b[1 - i]) > h * 0.9
+                and box[i] + m.tol < a[i] < box[i + 2] - m.tol
+                for a, b in zip(v, v[1:])
+            ):
+                yield (k, i, sign, q), [k]
+            continue
+        for j, b in m.box.items():
+            if j == k or abs(b[i + 2 if sign > 0 else i] - q[i]) > m.tol:
+                continue
+            if (
+                abs(center(b)[1 - i] - q[1 - i]) > m.tol
+                or abs(dimensions(b)[1 - i] - h) > 2 * m.tol
+                or not 0.65 * h < dimensions(b)[i] < 1.5 * h
+            ):
+                continue
+            path = m.s.paths[j]
+            if path["dash"]:
+                continue
+            pts = [z for vs in vertices(path) for z in vs]
+            if len(pts) < 4 or not all(
+                any(dist(p, z) < m.tol for z in pts)
+                for p in ((b[0], b[1]), (b[0], b[3]), (b[2], b[1]), (b[2], b[3]))
+            ):
+                continue
+            if any(
+                min(abs(x - b[0]), abs(x - b[2])) > 2 * m.tol
+                and min(abs(y - b[1]), abs(y - b[3])) > 2 * m.tol
+                for x, y in pts
+            ):
+                continue
+            if path["fill"] != "none" and len(pts) < 12:
+                continue
+            pos = list(q)
+            pos[i] = b[i if sign > 0 else i + 2] + sign * (dimensions(b)[i] - h) / 2
+            yield (k, i, sign, tuple(pos)), [k, j]

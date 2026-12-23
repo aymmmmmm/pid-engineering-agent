@@ -5,7 +5,7 @@ from collections import deque
 from itertools import groupby
 from math import dist
 from navigate import follow, starts
-from sketch import matches, curved, save, candidates, stepped
+from sketch import ported_outline, matches, curved, save, candidates, stepped
 from fragments import groups, supported
 from runtime import union
 from corridor import axis
@@ -97,7 +97,7 @@ def run(s, g, log, support=None):
             continue
         seen.add(tuple(ids))
         w, h = dimensions(b)
-        angular = stepped(m, ids, b)
+        angular = stepped(m, ids, b) or ported_outline(m, ids, b)
         if (
             not (angular or curved(m, ids) or supported(m, ids, b))
             or not 0.2 < w / h < 5
@@ -191,4 +191,50 @@ def run(s, g, log, support=None):
         ):
             g = stage
             log.append(op)
+    return standalone_ports(s, g, log)
+
+
+def standalone_ports(s, g, log):
+    """对无路线的脚本主体穷举实接直管。仅在唯一可试装且原笔归属不变时保留。"""
+    from ink_route import standalone, body, outline, pt, hits
+    from sheet import number
+
+    m = ink(s)
+    for obj in list(g["objects"]):
+        if (
+            obj["kind"] != "pump"
+            or obj.get("ports")
+            or not obj["tag"]
+            or not obj.get("sketch")
+        ):
+            continue
+        item = number(obj["id"])
+        try:
+            shape = body(m, item, "pump", obj["tag"])
+        except ValueError:
+            continue
+        if set(shape["paths"]) != set(obj["paths"]):
+            continue
+        pens = outline(m, shape)
+        box = shape["bbox"]
+        valid = {}
+        for j, (i, t, x, y) in m.axes.items():
+            if j in pens or not any(
+                abs(u - a) < m.tol
+                and any(hits(pt(i, a, t), m.v[z], m.tol) for z in pens)
+                for a, u in [(box[i], y), (box[i + 2], x)]
+            ):
+                continue
+            try:
+                valid[j] = standalone(
+                    s,
+                    dict(objects=[o for o in g["objects"] if o["id"] != obj["id"]]),
+                    dict(item=item, tag=obj["tag"], out=j),
+                    s.paths,
+                )
+            except ValueError:
+                continue
+        log.append(dict(item=item, outletOptions=sorted(valid)))
+        if len(valid) == 1:
+            g = next(iter(valid.values()))
     return g

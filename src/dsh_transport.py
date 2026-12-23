@@ -191,11 +191,21 @@ def repeated_call(history):
         return None
     prev, last = history[-2:]
     name = last["tool"]
+    if name == prev["tool"] == "learn" and all(
+        r["result"].get("rejected") for r in (prev, last)
+    ):
+        return "mcp__pid__learn"
     if (
         name == prev["tool"] == "advance"
         and prev["version"] == last["version"]
         and all(
-            any(t.get("previousExits") for t in r["result"].get("steps", []))
+            (
+                any(t.get("previousExits") for t in r["result"].get("steps", []))
+                or bool(r["result"].get("steps"))
+                and all(
+                    t.get("rejected") or t.get("blocked") for t in r["result"]["steps"]
+                )
+            )
             for r in (prev, last)
         )
     ):
@@ -315,6 +325,11 @@ class Gateway:
                 )
                 tools = {"mcp__pid__" + name for name in (required or {"submit"})}
         if tools and history and "mcp__pid__catalog" in tools:
+            if len(history) >= 2 and all(
+                t["tool"] == "learn" and t["result"].get("rejected")
+                for t in history[-2:]
+            ):
+                tools.discard("mcp__pid__learn")
             # 重复读同一范围时，保留对照、回查和其他取证工具。
             for name in ("plate", "atlas", "zoom"):
                 recent = [t for t in history[-6:] if t["tool"] == name]
@@ -332,7 +347,7 @@ class Gateway:
             saved = read(self.root / "knowledge.json")["history"]
             if not saved:
                 tools.discard("mcp__pid__seal")
-                if left <= 6:
+                if left <= 9 and (left <= 3 or "mcp__pid__learn" in tools):
                     tools = {"mcp__pid__learn"}
             elif left <= 3:
                 tools = {"mcp__pid__seal"}
@@ -436,6 +451,20 @@ class Gateway:
             if history and "mcp__pid__draft" in tools and not pending:
                 observed = history[-1]
                 data = observed["result"]
+                if (
+                    observed["tool"] == "patterns"
+                    and data.get("crossCheck")
+                    and "mcp__pid__learn" in tools
+                ):
+                    payload["messages"][-1]["content"] += (
+                        " 对照 crossCheck 核验旧规则和两个实际位号。若不适用，请 learn 用原名或 revises 限定旧规则范围，steps 引用本页证据。"
+                    )
+                if observed["tool"] == "learn" and (
+                    data.get("unsaved") or data.get("rejected")
+                ):
+                    payload["messages"][-1]["content"] += (
+                        " 已保存项无需重复。请放大有争议的原文，无法核实的条目标待核。不要原样重试，继续调查其他实例和原笔。"
+                    )
                 if observed["tool"] == "patterns":
                     payload["messages"][-1]["content"] += (
                         " closed=false 时不能直接当泵。结合附近 PUMP 说明、原图、closed=true、external 中的弯管和实际管口区分泵壳与长圆管号框。若规则有冲突且可写，用 learn 引用 patterns 的 step 修订。根据实际泵口与位号判断全部同类设备，之后批量 draft。"
@@ -472,15 +501,23 @@ class Gateway:
                             if data.get("terminals") and data.get("openPorts")
                             else ""
                         )
-                        + " 若 openPorts 非空，只能从相应 item 的 ports 键中选有符号起始笔号，禁止猜测。根据第一笔的图层和方向选择工艺出口，批量 advance(trails=[[有符号出口笔号],[另一个出口笔号]])。有未解决的 corrections 先 correct。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
+                        + " 若 openPorts 非空，先对照 at、to 坐标确认进出口。负号表示向上或向左，必须保留。只能从相应 item 的 ports 键中选有符号起始笔号，禁止猜测。根据第一笔的图层和方向选择工艺出口，批量 advance(trails=[[有符号出口笔号],[另一个出口笔号]])。首笔用单元素数组，不要把 lines 或 stops 中的笔号当作分支。每次只追加 next 的一个键，同号直行也保留。 有未解决的 corrections 先 correct。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
                     )
                 if observed["tool"] == "backtrace":
                     payload["messages"][-1]["content"] += (
                         " 现在按 openPorts 从泵的外管正追，按原图选排出口，重点看 recovered 标出的遗漏弯管，批量 advance。"
                     )
                 if observed["tool"] in ("advance", "navigate"):
+                    if any(
+                        t.get("rejected") or t.get("blocked")
+                        for t in data.get("steps", [data])
+                    ):
+                        payload["messages"][-1]["content"] += (
+                            " 断点需核对 frontier 和局部原图。用 mouths 查有符号泵口。禁止重复失败数组，先调查其他起点或从 lastValid 的 next 只选一个键。"
+                        )
+
                     payload["messages"][-1]["content"] += (
-                        " 有 resume 时用其中完整数组重新 advance，表示原笔与反向路线已相遇，优先核对。已有 exit 的试装，断路检查最近分支或按 openPorts 更改起点。其余未完路线从 next 选真实去向，每次只追加一个键，批量 advance。优先沿主工艺流经计量仪表而非旁通，区分不同用途出口。到 exit 后批量 draft kind=journey,item=原泵编号,trail=已走数组,types=按 stops 顺序。标明 pipeFitting=true 且属于无独立位号的法兰、套管或软接请填 fitting，表体含 FE 填 meter。按局部原图逐项判读，斜板和双三角 valve，异径 reducer，流量计 meter。"
+                        " 仅在返回字段明确含有 resume 时使用完整数组重新 advance，表示原笔与反向路线已相遇，优先核对。已有 exit 的试装，断路检查最近分支或按 openPorts 更改起点。其余未完路线从 next 选真实去向，每次只追加一个键，批量 advance。优先沿主工艺流经计量仪表而非旁通，区分不同用途出口。到 exit 后批量 draft kind=journey,item=原泵编号,trail=已走数组,types=按 stops 顺序。标明 pipeFitting=true 且属于无独立位号的法兰、套管或软接请填 fitting，表体含 FE 填 meter。按局部原图逐项判读，斜板和双三角 valve，异径 reducer，流量计 meter。"
                     )
                 if observed["tool"] == "advance" and data.get("ready"):
                     payload["messages"][-1]["content"] += (

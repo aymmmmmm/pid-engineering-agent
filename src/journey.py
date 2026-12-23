@@ -152,6 +152,28 @@ def inline_label(m, obj):
 def meter_box(m, row):
     _, ids, a, b = row
     i = axis(a, b)
+    # 三边框和独立封边组成表体。内部须有独立字形，不能用空矩形认定仪表。
+    for k in ids:
+        v = m.v[k]
+        if len(v) != 4 or diagonal(v, m.tol * 0.35):
+            continue
+        x, y, u, w = m.box[k]
+        if min(u - x, w - y) < 3 * m.tol:
+            continue
+        if not any(
+            len(m.v[j]) == 2
+            and min(dist(v[0], m.v[j][a]) + dist(v[-1], m.v[j][1 - a]) for a in (0, 1))
+            < m.tol
+            for j in ids
+            if j != k
+        ):
+            continue
+        if any(
+            len(m.v[j]) >= 4 and all(x < z[0] < u and y < z[1] < w for z in m.v[j])
+            for j in ids
+            if j != k
+        ):
+            return True
     # M 字或标注线仅在两端面之间，不以字母的斜笔判断阀体。
     return (
         any(
@@ -445,7 +467,9 @@ def apply(s, g, op, offered, read_paths=()):
         None,
     )
     require(
-        pump and not pump["ports"] and pump["kind"] in ("pump", "tank"),
+        pump
+        and (not pump["ports"] or pump.get("independentOutlet"))
+        and pump["kind"] in ("pump", "tank"),
         "走法可先调查。保留输送路线前请核实起点类型为泵或罐",
     )
     spec = dict(

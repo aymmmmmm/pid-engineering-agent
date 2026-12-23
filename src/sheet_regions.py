@@ -74,6 +74,15 @@ def tables(s):
             produced.append([x - eps, t - eps, r + eps, max([b, *adjacent]) + eps])
     boxes = []
     for rect in produced:
+        # 多重图框和分区线也会形成网格。覆盖主图且有工艺管线时，不能整区排除。
+        if (rect[2] - rect[0]) * (rect[3] - rect[1]) > 0.45 * s.box[2] * s.box[3]:
+            from compound import trunk_layer
+
+            if any(
+                trunk_layer(p) and not p.get("dash") and excluded(p["bbox"], [rect])
+                for p in s.paths.values()
+            ):
+                continue
         if not any(
             max(abs(a - b) for a, b in zip(rect, other)) < eps for other in boxes
         ):
