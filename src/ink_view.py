@@ -28,6 +28,55 @@ def band(p):
     return 0.55 * (u - x) * (t - y) <= area <= 1.15 * (u - x) * (t - y)
 
 
+def paired_bands(paths):
+    """两片须同色同层、共用长对角线，端面可沿斜切的弯头拼合。"""
+    from collections import defaultdict
+
+    halves = defaultdict(list)
+    for k, p in paths.items():
+        if p.get("fill", "none") == "none" or p.get("dash"):
+            continue
+        w, h = dimensions(p["bbox"])
+        if min(w, h) <= 0 or min(w, h) > max(w, h) * 0.17:
+            continue
+        rings = vertices(p)
+        if len(rings) != 1:
+            continue
+        pts = set(rings[0])
+        if len(pts) != 3:
+            continue
+        i = int(w < h)
+        for u in pts:
+            for v in pts:
+                if v[i] - u[i] < 0.7 * max(w, h) or abs(v[1 - i] - u[1 - i]) != min(
+                    w, h
+                ):
+                    continue
+                z = next(iter(pts - {u, v}))
+                halves[(i, u, v, p["fill"], p.get("layer"))].append((k, z))
+    used = set()
+    for (i, u, v, _, _), rows in halves.items():
+        width = abs(u[1 - i] - v[1 - i])
+        for k, a in rows:
+            if k in used or a[1 - i] != v[1 - i] or abs(a[i] - u[i]) > width * 1.05:
+                continue
+            for j, b in rows:
+                if j in used or b[1 - i] != u[1 - i] or abs(b[i] - v[i]) > width * 1.05:
+                    continue
+                used.update((j, k))
+                yield (
+                    min(k, j),
+                    max(k, j),
+                    (
+                        i,
+                        (u[1 - i] + v[1 - i]) / 2,
+                        (u[i] + a[i]) / 2,
+                        (v[i] + b[i]) / 2,
+                    ),
+                )
+                break
+
+
 def within(a, b, e):
     return (
         a[0] <= b[2] + e and b[0] <= a[2] + e and a[1] <= b[3] + e and b[1] <= a[3] + e
@@ -77,11 +126,25 @@ class Ink:
             + s.raw["adaptive"].get("words", [])
             + list(side_labels(s.raw["adaptive"].get("sideText", [])))
         )
+        pairs = list(paired_bands(s.paths))
+        self.bands = {i: j for i, j, _ in pairs}
+        self.axes.update({i: ax for i, j, ax in pairs})
         self.scan()
         self.cluster()
+        from pen_parts import PartLookup
+
+        self.box = PartLookup(self.box, s.paths, "bbox")
+        self.v = PartLookup(self.v, s.paths, "points")
 
     def scan(self):
+        paired = set(self.bands) | set(self.bands.values())
         for k, p in self.s.paths.items():
+            if k in paired:
+                if SIGNAL.search(p.get("layer") or "") or excluded(
+                    p["bbox"], self.s.excluded_regions
+                ):
+                    self.axes.pop(k, None)
+                continue
             if p["dash"] or excluded(p["bbox"], self.s.excluded_regions):
                 continue
             w, h = dimensions(p["bbox"])
@@ -124,7 +187,7 @@ class Ink:
         seeds = [
             k
             for k in keys
-            if len(self.v[k]) > 2 and max(dimensions(self.box[k])) >= span * 0.0036
+            if len(self.v[k]) > 2 and max(dimensions(self.box[k])) >= span * 0.0028
         ]
         for k in seeds:
             if k in self.groups:
@@ -161,6 +224,21 @@ class Ink:
                     break
             if len(group) > 45:
                 continue
+            # 闭合泵壳内单独绘制的短弧保留，外部相切的电机不属于内弧。
+            if len(group) >= 2 and any(len(self.v[h]) >= 11 for h in group):
+                for j in near:
+                    if (
+                        j not in group
+                        and len(self.v[j]) >= 6
+                        and dist(self.v[j][0], self.v[j][-1]) > eps
+                        and any(
+                            contains(self.box[h], *self.box[j][:2], -eps)
+                            and contains(self.box[h], *self.box[j][2:], -eps)
+                            for h in group
+                            if len(self.v[h]) >= 11
+                        )
+                    ):
+                        group.add(j)
             ids = sorted(group)
             for j in ids:
                 self.groups[j] = ids
@@ -169,6 +247,17 @@ class Ink:
         if not within(self.box[j], self.box[i], eps):
             return False
         u, v = self.v[j], self.v[i]
+        # 与外壳仅相切的独立闭圆通常是电机或仪表，单独保留。
+        for k, h in ((j, i), (i, j)):
+            outline = self.v[k]
+            if len(outline) >= 11 and dist(outline[0], outline[-1]) < eps:
+                x, y, w, t = self.box[k]
+                a, b, c, d = self.box[h]
+                if (
+                    min(w - a, c - x, t - b, d - y) <= eps
+                    and max(c - a, d - b) > eps * 3
+                ):
+                    return False
         if any(dist(p, q) < eps for p in (u[0], u[-1]) for q in (v[0], v[-1])):
             return True
         if len(u) > 2 and len(v) > 2:

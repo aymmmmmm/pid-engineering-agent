@@ -17,14 +17,14 @@ HERE = Path(__file__).resolve().parent
 SKILL = HERE.parent / "skills/pid-review/SKILL.md"
 
 
-def start_session(out, s, g, goal, budget, timeout):
+def start_session(out, s, g, goal, budget, timeout, stepwise=False):
     out = out.resolve()
     source = {k: s.raw[k] for k in ("sha256", "page", "width", "height")}
     save(out / "start.json", dict(g, source=source))
     w = Workspace(out)
     w.export()
     w.image.close()
-    return run(out, goal, os.environ["PID_MODEL_URL"], budget, timeout)
+    return run(out, goal, os.environ["PID_MODEL_URL"], budget, timeout, stepwise)
 
 
 def config(out):
@@ -76,7 +76,7 @@ def config(out):
     ]
 
 
-def run(out, goal, url, budget, timeout):
+def run(out, goal, url, budget, timeout, stepwise=False):
     from deepseek_harness import DeepSeekHarness
 
     skill = SKILL.read_text()
@@ -95,7 +95,40 @@ def run(out, goal, url, budget, timeout):
         goal=goal,
         budget=budget,
     )
-    gw = Gateway(out, url, TOOLS, budget, timeout)
+    available = TOOLS
+    if stepwise:
+        available = TOOLS.intersection(
+            {
+                "advance",
+                "mouths",
+                "navigate",
+                "overview",
+                "gallery",
+                "dissect",
+                "divide",
+                "draft",
+                "decide",
+                "inspect",
+                "measure",
+                "trace",
+                "submit",
+                "zoom",
+                "ink_view",
+                "read_area",
+                "inspect_object",
+            }
+        )
+        prompt = (
+            goal
+            + "\n"
+            + skill.split("---", 2)[-1].split("<!-- full-toolset -->")[0].strip()
+        )
+        prompt += """
+逐段调查时不提供完整路线。用 mouths 查询任意已有对象或已读轮廓的外接管。失败时选 backtrack 的完整数组替换走法，previousExits 是已抵达的出口。分支选择只追加 next 的键，优先沿工艺主管到有去向文字的接续框，勿将标注引线当出口。按每个 stops 中的顺序和数量判读，两个紧贴阀分别填 valve，矩形表体内有 M 填 meter。exit 非空后用 journey。
+只使用图中设备旁 localLabels 或 text 已核实的位号，不要拼写说明文字。试装部分通过先决定保存或放弃，失败的保留原 trail 再 correct。连续失败时必须换方法。选择重组时换成保留的主体笔号。若泵壳不闭合，按局部原图用 divide 拆分原笔或 ink_view 核实泵号、外接管后用 ink_body。切勿重复同一试装。提交前要完成分区 inspect、trace、measure。
+"""
+    log.update(stepwise=stepwise, availableTools=sorted(available))
+    gw = Gateway(out, url, available, budget, timeout)
     try:
         with tempfile.TemporaryDirectory(prefix="pid-dsh-") as work, gw:
             base = Path(work)
@@ -148,6 +181,9 @@ def main():
     )
     p.add_argument("--budget", type=int, default=24)
     p.add_argument("--timeout", type=int, default=480)
+    p.add_argument(
+        "--stepwise", action="store_true", help="只提供逐段调查工具，不提供整条路线搜索"
+    )
     p.add_argument("--live", action="store_true")
     p.add_argument(
         "--with-program",
@@ -196,7 +232,7 @@ def main():
         from program_review import prepare
 
         g = prepare(s, g, out)
-    start_session(out, s, g, args.goal, args.budget, args.timeout)
+    start_session(out, s, g, args.goal, args.budget, args.timeout, args.stepwise)
 
 
 if __name__ == "__main__":

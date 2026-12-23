@@ -228,6 +228,20 @@ def install(s, g, op, added, edges):
             )
         ):
             continue
+        if (
+            op["kind"] == "journey"
+            and obj["kind"] == "terminal"
+            and obj["id"] not in linked
+            and not obj.get("tag")
+            and obj["paths"] == added[-1]["paths"]
+            and not obj.get("connection")
+            and len(obj["ports"]) == 1
+            and not obj["ports"][0].get("direction")
+            and dist(obj["ports"][0]["point"], added[-1]["ports"][0]["point"])
+            < max(s.box) / 1700
+            and obj["ports"][0]["source"] == added[-1]["ports"][0]["source"]
+        ):
+            continue
         if obj in added[1:]:
             continue
         if obj["id"] == pump["id"]:
@@ -248,6 +262,16 @@ def install(s, g, op, added, edges):
             "位号已占用",
         )
         kept.append(obj)
+    if op["kind"] == "journey":
+        claimed_words = set()
+        for o in kept + added:
+            if o["kind"] != "valve":
+                continue
+            require(
+                not claimed_words.intersection(o.get("words", [])),
+                "多个阀体竞争同一个位号",
+            )
+            claimed_words.update(o.get("words", []))
     result = rebuild_all(s, kept + added)
     require(
         any(r["order"] == pump["approvedOrder"] for r in result["delivery"]),
@@ -265,7 +289,23 @@ def merge_stems(s, existing, lines, changed):
     net = network(ink(s))
     for key in sorted(changed):
         old = [r for r in existing if r["id"] == key]
-        require(len(old) == 1 and not old[0]["flow"], "不能覆写已拆分或有向的原管")
+        require(old and not any(e["flow"] for e in old), "不能覆写有向原管")
+        if len(old) > 1:
+            # 同一原笔的折线已按汇流点切开时，只替换两端都匹配的子段。
+            remaining = list(old)
+            for edge in (v for v in lines if v["id"] == key and not v.get("bridge")):
+                same = [
+                    r
+                    for r in remaining
+                    if any(
+                        max(dist(edge["a"], r[a]), dist(edge["b"], r[b])) < net.e
+                        for a, b in [("a", "b"), ("b", "a")]
+                    )
+                ]
+                require(len(same) == 1, "分段原笔端点不唯一或跨过了汇流点")
+                remaining.remove(same[0])
+            lines.extend(remaining)
+            continue
         base = old[0]
         a, b = base["a"], base["b"]
         i = axis(a, b)
@@ -289,19 +329,19 @@ def merge_stems(s, existing, lines, changed):
             continue
         lines = [e for e in lines if e not in selected]
         order = sorted(points)
-        for l, r in zip(order, order[1:]):
+        for left, right in zip(order, order[1:]):
             cover = [
                 e
                 for e in selected
-                if min(e["a"][i], e["b"][i]) <= l + net.e
-                and max(e["a"][i], e["b"][i]) >= r - net.e
+                if min(e["a"][i], e["b"][i]) <= left + net.e
+                and max(e["a"][i], e["b"][i]) >= right - net.e
             ]
             if not cover:
-                lines.append(dict(base, a=points[l], b=points[r]))
+                lines.append(dict(base, a=points[left], b=points[right]))
                 continue
             dirs = {e["a"][i] < e["b"][i] for e in cover}
             require(len(dirs) == 1, "同一段主管被反向使用")
-            x, y = (l, r) if dirs.pop() else (r, l)
+            x, y = (left, right) if dirs.pop() else (right, left)
             lines.append(dict(cover[0], a=points[x], b=points[y]))
     return lines
 

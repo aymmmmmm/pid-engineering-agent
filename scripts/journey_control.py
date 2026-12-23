@@ -1,13 +1,17 @@
 """同工具脚本。查遍主体轮廓和可达出口，沿管笔依据端面形状判读。"""
 
 import re
+from collections import deque
+from itertools import groupby
+from math import dist
+from navigate import follow, starts
 from sketch import matches, curved, save
 from fragments import groups, supported
 from runtime import union
 from corridor import axis
 from ink_view import ink, diagonal
 from corridor import network
-from journey import apply, spans, check
+from journey import apply, spans, check, meter_box, unequal_faces
 from runtime import dimensions
 
 
@@ -15,6 +19,20 @@ def classify(m, row):
     typ, ids, a, b = row
     if typ == "bridge":
         return "bridge"
+    if meter_box(m, row):
+        return "meter"
+    if unequal_faces(m, row) and any(diagonal(m.v[k], m.tol * 0.65) for k in ids):
+        return "reducer"
+    if any(
+        len(m.v[k]) == 4
+        and all(
+            abs(m.v[k][i][axis(a, b)] - m.v[k][i + 1][axis(a, b)]) < m.tol * 0.4
+            for i in (0, 2)
+        )
+        and abs(m.v[k][1][axis(a, b)] - m.v[k][2][axis(a, b)]) > m.tol
+        for k in ids
+    ):
+        return "valve"
     if len(ids) >= 4 and sum(len(m.v[k]) > 10 for k in ids) >= 2:
         return "expansion_joint"
     if (
@@ -37,6 +55,26 @@ def classify(m, row):
     return "meter"
 
 
+def alternatives(net, ids, box):
+    """逐段枚举同一组管口和分支，另保留整条搜索可达的其他走法。"""
+    paths, _, limited = net.walk(ids, box)
+    options = [(p, dict(choice=i)) for i, p in enumerate(paths)]
+    pending = deque([[k] for k, a, b in starts(net, ids, box)])
+    for _ in range(128):
+        if not pending:
+            break
+        trail = pending.popleft()
+        try:
+            path, moves = follow(net, trail)
+        except ValueError:
+            continue
+        if path[-1][0] == "end":
+            options.append((path, dict(trail=trail)))
+        else:
+            pending.extend(trail + [k] for k in sorted(moves))
+    return options, len(paths), limited or bool(pending)
+
+
 def run(s, g, log):
     m = ink(s)
     net = network(m)
@@ -56,7 +94,7 @@ def run(s, g, log):
         tags = {
             q["text"]
             for q in matches(m, b)
-            if re.search(r"(?i)P(?:UMP)?(?:[-— ]*[A-Z]{0,3})?[-— #]*\d", q["text"])
+            if re.search(r"(?i)P(?:UMP)?(?:[-— ]*[A-Z]{0,3}[.]?)?[-— #]*\d", q["text"])
         }
         if not tags and (len(ids) < 2 or not curved(m, ids)):
             continue
@@ -67,40 +105,56 @@ def run(s, g, log):
             stage = save(s, g, op, s.paths)
         except ValueError:
             continue
+        specific = {tag for tag in tags if not re.fullmatch(r"(?i)PUMP[ #]*\d+", tag)}
+        if len(specific) == 1:
+            tags = specific
         if len(tags) == 1:
             try:
                 op["tag"] = next(iter(tags))
                 stage = save(s, g, op, s.paths)
             except ValueError:
                 op.pop("tag")
-        paths, _, limited = net.walk(ids, b)
+        options, count, limited = alternatives(net, ids, b)
         valid = {}
-        for i, path in enumerate(paths):
+        for path, selection in options:
             kinds = [classify(m, row) for row in spans(path)]
-            step = dict(kind="journey", item=k, choice=i, types=kinds)
+            step = dict(kind="journey", item=k, types=kinds, **selection)
             try:
-                result = apply(s, stage, step, {k: len(paths)})
+                result = apply(
+                    s, stage, step, {k: count}, {tuple(selection.get("trail", ()))}
+                )
                 route = next(
                     r for r in result["delivery"] if r["order"][0] == s.paths[k]["id"]
                 )
-                valid[tuple(route["order"]), tuple(route["paths"])] = (result, step)
+                key = (
+                    tuple(route["order"]),
+                    tuple(j for j, _ in groupby(route["paths"])),
+                )
+                valid[key] = (result, step, path)
             except ValueError as exc:
                 log.append(dict(attempt=step, error=str(exc)))
-        log.append(dict(item=k, routes=len(paths), valid=len(valid), limited=limited))
+        log.append(
+            dict(
+                item=k,
+                routes=count,
+                stepwise=len(options) - count,
+                valid=len(valid),
+                limited=limited,
+                orders=[list(a) for a, b in valid],
+            )
+        )
         if len(valid) > 1:
 
             def turns(entry):
-                directions = [
-                    axis(a, b)
-                    for t, z, a, b in paths[entry[1]["choice"]]
-                    if t == "line"
-                ]
-                return sum(i != j for i, j in zip(directions, directions[1:]))
+                directions = [axis(a, b) for t, z, a, b in entry[2] if t == "line"]
+                changes = sum(i != j for i, j in zip(directions, directions[1:]))
+                length = sum(dist(a, b) for _, _, a, b in entry[2])
+                return changes, round(length, 3)
 
             least = min(map(turns, valid.values()))
             valid = {k: v for k, v in valid.items() if turns(v) == least}
         if len(valid) == 1 and not limited:
-            g, step = next(iter(valid.values()))
+            g, step, _ = next(iter(valid.values()))
             log.extend([op, step])
         elif op.get("tag") or (
             len(ids) >= 2

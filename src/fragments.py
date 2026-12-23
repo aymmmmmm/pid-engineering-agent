@@ -7,6 +7,7 @@ from part_graph import hits
 from ink_view import ink, within
 from field_survey import montage
 from sheet import number
+from port_geometry import nozzle_groups
 
 
 def groups(m):
@@ -51,6 +52,11 @@ def groups(m):
                 if contains(b, *m.box[j][:2]) and contains(b, *m.box[j][2:])
             ]
             ids = sorted(set(inside + items))
+            body = nozzle_groups(m, ids)
+            if body:
+                for k in body:
+                    choices[k] = body
+                continue
             if len(ids) <= 100:
                 for k in items:
                     choices[k] = ids
@@ -130,6 +136,8 @@ def regroup(s, g, op, seen):
     from drawing_tools import rebuild_all
     from sketch import save
 
+    from pen_parts import parent
+
     ids = op["items"]
     parts = op["parts"]
     require(
@@ -159,8 +167,13 @@ def regroup(s, g, op, seen):
     claimed = set()
     for row in parts:
         require(
-            isinstance(row, dict) and row.get("pens") and set(row["pens"]) & used,
-            "每个新主体须包含旧主体的笔",
+            isinstance(row, dict)
+            and isinstance(row.get("pens"), list)
+            and all(type(j) is int for j in row["pens"])
+            and type(row.get("item")) is int
+            and row["item"] in row["pens"]
+            and {parent(k) for k in row["pens"]} & {parent(k) for k in used},
+            "pens 用整数数组，item 改成所保留笔中的一个编号，每个新主体至少保留一条旧笔或子段",
         )
         require(
             not claimed.intersection(row["pens"])

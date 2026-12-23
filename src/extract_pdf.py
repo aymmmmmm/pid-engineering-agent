@@ -273,10 +273,56 @@ class SvgGeometry:
         )
 
 
+def aligned_drawings(records, drawings):
+    """独立渲染器取整页面宽高时，用分布全页的同序端点校准比例和平移。"""
+    from statistics import median
+
+    paths = [r["bbox"] for r in records if r["kind"] == "path"]
+    if len(paths) != len(drawings) or len(paths) < 32:
+        return drawings
+    scale_offset = []
+    for axis in (0, 1):
+        pairs = sorted((b[axis], p[axis]) for p, (b, _) in zip(paths, drawings))
+        count = len(pairs) // 4
+        left, right = pairs[:count], pairs[-count:]
+        slopes = [
+            (y2 - y) / (x2 - x) for (x, y), (x2, y2) in zip(left, right) if x2 - x > 100
+        ]
+        if len(slopes) < count // 2:
+            return drawings
+        scale = median(slopes)
+        offset = median(y - x * scale for x, y in pairs)
+        if abs(scale - 1) > 0.004 or abs(offset) > 2:
+            return drawings
+        scale_offset.append((scale, offset))
+
+    def transform(box):
+        return [
+            v * scale_offset[i % 2][0] + scale_offset[i % 2][1]
+            for i, v in enumerate(box)
+        ]
+
+    fitted = [(transform(b), name) for b, name in drawings]
+
+    def support(rows):
+        return sum(
+            max(abs(x - y) for x, y in zip(b, p)) < 0.08
+            for p, (b, _) in zip(paths, rows)
+        )
+
+    agreement = support(fitted)
+    if (
+        agreement >= 0.85 * len(paths)
+        and agreement > support(drawings) + len(paths) * 0.05
+    ):
+        return fitted
+    return drawings
+
+
 def attach_layers(records, drawings):
     """Match independent renderer output by true geometry; ambiguity stays unlabelled."""
     by_cell = defaultdict(list)
-    for bbox, layer in drawings:
+    for bbox, layer in aligned_drawings(records, drawings):
         if layer:
             by_cell[(math.floor(bbox[0]), math.floor(bbox[1]))].append((bbox, layer))
     for record in records:

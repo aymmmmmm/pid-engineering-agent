@@ -10,6 +10,10 @@
 
 追踪有分支的工艺管线可对本地转换或 DSH 使用 `--topology`，已包含 `--adaptive`。详见[管口、分支与页内路线核对](docs/topology.md)。
 
+[管口选路、部件归属与分支纠错](docs/branch-recovery.md)记录了两页研发图和 Preble、Des Moines 两个新项目的四组结果。
+
+使用 `--stepwise` 可让 DSH 分批从管口出发，自选分支、拆分复合原笔、修订中间件。参见[逐段追踪、四组盲测与最短路线复核](docs/stepwise-tracing.md)。
+
 DSH 可拆分、合并已读笔组，从管口逐段选择分支并修订部件类别。参见[原笔重组、逐段追踪与四组盲测](docs/ports-and-symbols.md)。
 
 DSH 可以先保存无号主体，再分步核实中间件、管口和位号。参见[原笔组合、分步建图与新项目盲测](docs/sketch-journey.md)。

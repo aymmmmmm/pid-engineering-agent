@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 from math import dist
 from runtime import center, contains, dimensions, union
 from ink_view import diagonal
+from port_geometry import paired_tip, notch, split_frames, shared_faces, through_segment
 from ink_route import pt
 from part_graph import hits
 
@@ -28,10 +29,16 @@ def tip(m, k):
     from field_geometry import segment
 
     vs = segment(m.s.paths[k]) if filled else m.v.get(k, [])
+    if filled and not vs:
+        return paired_tip(m.s.paths[k], i, m.tol * 0.45)
     if len(vs) < 3 or len(vs) > 16:
         return
     if dist(vs[0], vs[-1]) < m.tol:
         vs = vs[:-1]
+    if not filled and len(vs) == 6:
+        mark = notch(vs, i, m.tol * 0.5)
+        if mark:
+            return mark
     if not filled and (
         len(vs) < 5
         or not hits(pt(i, b[i], center(b)[1 - i]), m.v[k], m.tol)
@@ -59,6 +66,84 @@ def tip(m, k):
                 return i, sign, pt(i, b[i if sign > 0 else i + 2], t)
 
 
+def band_axes(m, e):
+    """主管叠画时在实接的垂直管端切换原笔，防止同一路段重复经过。"""
+    axes = {k: m.axes[k] for k in m.bands if k in m.axes}
+    result = {}
+    for k, (i, t, a, b) in axes.items():
+        for j, (axis_j, u, x, y) in axes.items():
+            if k == j or i != axis_j or abs(t - u) > e:
+                continue
+            for pos, edge in [(0, y), (1, x)]:
+                if not a + e < edge < b - e or (x >= a if not pos else y <= b):
+                    continue
+                if not any(
+                    h != i
+                    and abs(c - edge) <= e
+                    and min(abs(t - start), abs(t - r)) <= e
+                    for h, c, start, r in axes.values()
+                ):
+                    continue
+                if pos:
+                    b = edge
+                else:
+                    a = edge
+        result[k] = (i, t, a, b)
+    return result
+
+
+def outlet_frames(m, e):
+    """双侧平行线及两端同向折角组成的接续框，返回接入凹角和全部笔号。"""
+    yield from split_frames(m, e)
+    sides = defaultdict(list)
+    for k, (i, t, x, y) in m.axes.items():
+        if y - x < m.span * 0.12:
+            sides[i, round(x / e), round(y / e)].append((k, t, x, y))
+    elbows = defaultdict(list)
+    for k, v in m.v.items():
+        if len(v) != 3:
+            continue
+        a, b, c = v
+        i = axis(a, c)
+        if abs(a[1 - i] - c[1 - i]) > e or abs(b[i] - (a[i] + c[i]) / 2) > e:
+            continue
+        if min(abs(a[i] - c[i]), abs(b[1 - i] - a[1 - i])) < e:
+            continue
+        elbows[1 - i, round(a[1 - i] / e)].append((k, a, b, c))
+    for (i, lo, hi), rows in sides.items():
+        for j, t, x, y in rows:
+            for h, u, _, _ in rows:
+                if not 2 * e < u - t < y - x:
+                    continue
+
+                def ends(cell):
+                    for cellid in range(cell - 1, cell + 2):
+                        for k, a, b, c in elbows[i, cellid]:
+                            if (
+                                max(
+                                    abs(min(a[1 - i], c[1 - i]) - t),
+                                    abs(max(a[1 - i], c[1 - i]) - u),
+                                )
+                                < e
+                            ):
+                                yield k, b
+
+                for a, p in ends(lo):
+                    for b, q in ends(hi):
+                        if (p[i] - x) * (q[i] - y) <= 0 or abs(p[i] - x - q[i] + y) > e:
+                            continue
+                        forward = p[i] > x
+                        yield (
+                            (
+                                b if forward else a,
+                                i,
+                                1 if forward else -1,
+                                p if forward else q,
+                            ),
+                            sorted([a, b, j, h]),
+                        )
+
+
 class Network:
     def __init__(self, m):
         self.m = m
@@ -79,16 +164,30 @@ class Network:
                 mark = tip(m, k)
                 if mark:
                     self.exits.append((k, *mark))
+        self.frames = {}
+        for mark, ids in outlet_frames(m, self.e):
+            self.exits.append(mark)
+            self.frames[mark[0]] = ids
         markers = [
             (j, i, sign, q)
             for j, i, sign, q in self.exits
             if m.s.paths[j]["fill"] != "none"
         ]
+        self.band_axes = band_axes(m, self.e)
+        paired = set()
+        rails = {k for ids in self.frames.values() for k in ids}
         for k, p in m.s.paths.items():
-            if p.get("dash"):
+            if p.get("dash") or k in rails:
                 continue
-            if k in m.axes:
-                i, t, x, y = m.axes[k]
+            through = through_segment(m.v.get(k, []), self.e)
+            if through:
+                pairs = [through]
+            elif k in m.axes:
+                i, t, x, y = self.band_axes.get(k, m.axes[k])
+                if k in m.bands:
+                    if (i, t, x, y) in paired:
+                        continue
+                    paired.add((i, t, x, y))
                 pairs = [(pt(i, x, t), pt(i, y, t))]
             else:
                 v = m.v.get(k, [])
@@ -223,6 +322,9 @@ class Network:
             elif k not in m.axes:
                 marks.append(k)
         cuts = [lo, hi]
+        for x in shared_faces(m, marks, i, t, e):
+            if all(abs(x - c) > e for c in cuts):
+                cuts.append(x)
         for k in bars:
             x = center(m.box[k])[i]
             if min(abs(x - c) for c in cuts) > e and any(
@@ -279,8 +381,32 @@ class Network:
             if (
                 ax == i
                 and d == sign
-                and dist(b, q) < self.e
+                and (
+                    dist(b, q) < self.e
+                    or (
+                        j in self.frames
+                        and abs(b[i] - q[i]) < self.e
+                        and abs(b[1 - i] - q[1 - i])
+                        < dimensions(self.m.box[j])[1 - i] * 0.1
+                        and any(
+                            hits(b, self.m.v[h], self.e * 0.2) for h in self.frames[j]
+                        )
+                    )
+                )
                 and k not in self.arrow_extensions
+            ):
+                yield ("end", j, (), b, [])
+        # 管线若只延伸至实心箭尖且没有后续实接管，可在此结束。
+        if k in self.arrow_extensions:
+            j, d, end = self.arrow_extensions[k]
+            if (
+                d == sign
+                and dist(b, end) < self.e
+                and not any(h != k for h, _ in self.contact(b))
+                and not any(
+                    h != k and axis(x, y) != i and hits(b, [x, y], self.e)
+                    for h, x, y in self.runs
+                )
             ):
                 yield ("end", j, (), b, [])
         for j, y in self.contact(b):
@@ -303,6 +429,8 @@ class Network:
             gap = (x[i] - b[i]) * sign
             if self.e < gap < self.m.span * 0.033:
                 nexts.append((gap, j, x, y))
+        if k in self.band_axes and any(j in self.band_axes for _, j, _, _ in nexts):
+            nexts = [row for row in nexts if row[1] in self.band_axes]
         for gap, j, x, y in sorted(nexts)[:2]:
             if gap > min(nexts)[0] + self.e:
                 break
@@ -361,7 +489,12 @@ class Network:
                 continue
             # 主线中段仅在实接支管端点允许转弯。
             for j, x, y in self.runs:
-                if j == k or axis(x, y) == i:
+                if (
+                    j == k
+                    or axis(x, y) == i
+                    or k in self.band_axes
+                    and j not in self.band_axes
+                ):
                     continue
                 for p, q in [(x, y), (y, x)]:
                     if min(dist(a, p), dist(end, p)) > self.e and hits(

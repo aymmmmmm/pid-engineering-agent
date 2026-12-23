@@ -66,8 +66,55 @@ def shell(m, ids):
     return bool(lines)
 
 
+def joined_shell(m, ids):
+    """两笔泵壳的收口可略微越过交点，必须确有相交且另一端相接。"""
+    if len(ids) != 2 or not all(k in m.v for k in ids):
+        return False
+    for arc, line in (ids, ids[::-1]):
+        if "C" not in m.s.paths[arc]["commands"] or "C" in m.s.paths[line]["commands"]:
+            continue
+        u, v = m.v[arc], m.v[line]
+        if len(v) < 3 or len(u) < 6:
+            continue
+        for vs in (v, v[::-1]):
+            for us in (u, u[::-1]):
+                if dist(vs[0], us[0]) > m.tol * 0.35:
+                    continue
+                if (
+                    hits(us[-1], vs[-2:], m.tol * 0.25)
+                    and dist(us[-1], vs[-1]) < 2 * m.tol
+                ):
+                    return True
+    return False
+
+
 def matches(m, b):
     # 允许多段设备编号。文字只能落在给定主体近邻。
+    x, y = center(b)
+    size = max(dimensions(b))
+    nearby = [
+        q
+        for q in m.texts
+        if abs(center(q["bbox"])[0] - x) < size * 0.65
+        and abs(center(q["bbox"])[1] - y) < size * 2.6
+    ]
+    for name in nearby:
+        if name["text"].upper() != "PUMP":
+            continue
+        a, c = center(name["bbox"])
+        for suffix in nearby:
+            if not re.fullmatch(r"NO[.]?[- ]?[0-9]+[A-Z]?", suffix["text"], re.I):
+                continue
+            u, v = center(suffix["bbox"])
+            if abs(u - a) < size * 0.3 and 0 < v - c < max(
+                size * 0.8, 1.6 * dimensions(name["bbox"])[1]
+            ):
+                yield dict(
+                    text="PUMP " + suffix["text"].upper(),
+                    bbox=union([name["bbox"], suffix["bbox"]]),
+                    source="joined",
+                    tokens=[name, suffix],
+                )
     for q in labels(m, b):
         if re.fullmatch(r"[A-Za-z]{1,9}", q["text"]):
             x, y = center(q["bbox"])
@@ -89,6 +136,8 @@ def matches(m, b):
                         source="joined",
                         tokens=[q, n],
                     )
+        if re.fullmatch(r"NO[.]?\d+", q["text"], re.I):
+            continue
         if (
             re.fullmatch(r"[A-Z0-9]+(?:[\s#–—_./-]+[A-Z0-9]+)*", q["text"], re.I)
             and re.search("[a-zA-Z]", q["text"])
@@ -128,10 +177,28 @@ def make(m, op):
         b = contours(m, ids)
     require(kind in KINDS, "类型待核可用 symbol")
     if kind == "pump":
+        from field_survey import SIGNAL
+
         require(
-            (curved(m, ids) and shell(m, ids)) or supported(m, ids, b),
+            not any(SIGNAL.search(m.s.paths[j].get("layer") or "") for j in ids),
+            "信号或注释层不能直接归为泵体",
+        )
+        require(
+            (curved(m, ids) and (shell(m, ids) or joined_shell(m, ids)))
+            or supported(m, ids, b),
             "请检查外壳弧线与闭合边界，暂不能确认泵可先用 symbol",
         )
+        from navigate import starts
+        from corridor import network
+
+        edges = starts(network(m), ids, b)
+        if not edges and not any(
+            re.match(r"(?i)^P(?:UMP|MP)?[- #.0-9]", q["text"]) for q in matches(m, b)
+        ):
+            raise ValueError(
+                "未找到接触外壳的管口或泵号，先用 type=symbol 暂存并检查原笔"
+            )
+
     obj = entity(m.s.paths[ids[0]], kind)
     obj.update(
         source="Agent", paths=[m.s.paths[k]["id"] for k in ids], bbox=b, sketch=True
@@ -216,6 +283,32 @@ def save(s, g, op, seen):
     obj = make(m, op)
     rest = [o for o in g["objects"] if o is not prior]
     require(obj != prior, "已保存相同主体")
+    # 程序已确认的孤立泵壳可按原笔补全，已有连接、位号及部件不得覆盖。
+    if obj["kind"] == "pump" and not prior:
+        linked = {
+            link[q]
+            for key in ("links", "auxiliaryLinks", "instrumentLinks")
+            for link in g.get(key, [])
+            for q in ("src", "dst")
+        }
+        covered = [
+            old
+            for old in rest
+            if old["kind"] == "pump"
+            and not old.get("sketch")
+            and not old.get("connection")
+            and not old.get("words")
+            and not old.get("discharge")
+            and not old["ports"]
+            and not old.get("tag")
+            and old["id"] not in linked
+            and set(old["paths"]) <= set(obj["paths"])
+        ]
+        if len(covered) == 1 and not any(
+            o.get("peer") == covered[0]["id"] or o.get("owner") == covered[0]["id"]
+            for o in rest
+        ):
+            rest.remove(covered[0])
     for old in rest:
         require(not set(old["paths"]).intersection(obj["paths"]), "与已有对象重叠")
         require(
@@ -253,9 +346,9 @@ def gallery(s, image, seen, rect, offset):
         full = groups(m).get(k, ids)
         if len(full) > len(ids):
             expanded = union(m.box[j] for j in full)
-            if (
-                network(m).neighbors(full, expanded)
-                and max(dimensions(expanded)) > max(dimensions(b)) * 1.12
+            if network(m).neighbors(full, expanded) and (
+                max(dimensions(expanded)) > max(dimensions(b)) * 1.12
+                or not net.neighbors(ids, b)
             ):
                 ids, b = full, expanded
         if tuple(ids) in used:
@@ -271,10 +364,14 @@ def gallery(s, image, seen, rect, offset):
             bool(
                 ends
                 and any(
-                    re.search(r"(?i)\bP(?:UMP)?[-— #]*\d", q["text"])
+                    re.search(
+                        r"(?i)\b(?:[A-Z]{0,2}P|PUMP|PU|PMP)[-— #]*(?:NO[.]?)?\d",
+                        q["text"],
+                    )
                     for q in matches(m, b)
                 )
             ),
+            any(j in m.bands for j in ends),
             bool(ends),
             bool(counts[code] > 1),
             code[2],

@@ -39,6 +39,20 @@ def verify(root):
     status = read(root / "dsh.json")
     history = read(root / "history.json")
     calls = read(root / "requests.json")
+    if status.get("stepwise"):
+        allowed = set(status["availableTools"])
+        require(
+            "explore" not in allowed and all(r["tool"] in allowed for r in history),
+            "逐段调查调用了未开放工具",
+        )
+        for r in history:
+            if r["tool"] == "draft":
+                for op, res in zip(r["args"]["ops"], r["result"].get("results", [])):
+                    if res == "试装" and op.get("kind") == "journey":
+                        require(
+                            bool(op.get("trail")) and "choice" not in op,
+                            "逐段模式不允许使用自动路线序号",
+                        )
     require(
         status["submitted"]
         and not status.get("error")

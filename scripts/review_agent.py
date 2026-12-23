@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "advance": "核对不同管口的分支与沿途部件",
+    "divide": "拆分单条原笔并查看线段与曲线",
     "dissect": "核对原笔分组、接点与同形符号",
     "navigate": "沿管笔核对分支和出口",
     "inspect_route": "核对自主选择的路线原图",

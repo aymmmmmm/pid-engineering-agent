@@ -335,6 +335,10 @@ class Gateway:
                     payload["messages"][-1]["content"] += (
                         " 泵体有误时按 textArea 原文中心附近形状与出管重新选笔，用 ink_sight 查看新直笔。若只能确定泵，可 draft kind=ink_body，item 泵壳整数，tag 位号，out 外接直管整数。核对 corrections.sections，最后一个 bodies 必须是末段直线上有文字与箭头的长出口框，不能在三通停下。末段 perpendicular 中查转弯直笔。每个方向只留一根实际管笔，缺转向则在平行轴之间插入垂直轴。立即改 draft。"
                     )
+                if history[-1]["result"].get("retry"):
+                    payload["messages"][-1]["content"] += (
+                        " 路线保留。对照 retry 中每个 stops 编号与局部图，只改错误部件。立刻 draft ops=[{kind:correct,item:原泵号,types:全部修正类别数组}]，不要重选走法或切换工具。"
+                    )
                 if history[-1]["result"].get("review"):
                     payload["messages"][-1]["content"] += (
                         " 已重发所选部件局部原图和百分比中心。检查报错的部件。先逐项看 results，立即改正所有被拒的类别再试 journey。矩形表体可为 meter，平行线接头 coupling，波纹接头 expansion_joint，bridge 必须零笔。"
@@ -366,11 +370,11 @@ class Gateway:
                 data = observed["result"]
                 if observed["tool"] == "overview" and "textPercent" in data:
                     payload["messages"][-1]["content"] += (
-                        " 第一步调用 gallery([0,0,100,100])，看整页原笔组拼图。"
+                        " 先根据图签、图例、标题、工艺区、流向和信号区判断画法，调用 gallery 查看实际工艺区或全图。"
                     )
                 if observed["tool"] == "gallery":
                     payload["messages"][-1]["content"] += (
-                        " 先核对 text 含 PUMP 加数字或设备位号的多笔组，检查外接管和同形组。多个不同泵号同时出现时要拆分。原图已见泵组直接试装，避免翻页，避免先装在线部件，结合原图找泵壳。若已见泵就不要翻页，立即批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，expand 为 true 的组必须填 expand:true，text 有单独对应的泵编号就照抄 tag，其他先不填。圆形电机与仪表不要当泵。成功后 commit，立刻 explore。"
+                        " 先核对 text 含 PUMP 加数字或设备位号的多笔组，检查外接管和同形组。多个不同泵号同时出现时要拆分。原图已见泵组直接试装，避免翻页，避免先装在线部件，结合原图找泵壳。若已见泵就不要翻页，立即批量 draft ops=[{kind:symbol,item:整数,type:pump},...]，expand 为 true 的组必须填 expand:true，text 有单独对应的泵编号就照抄 tag，其他先不填。仅凭文字和形似不能建泵，须有工艺管口。优先用完整设备编码而非简称。区分仪表、外切电机和图框信号。成功后 commit，再用 advance。"
                     )
                 if observed["tool"] == "explore" and data.get("walks"):
                     payload["messages"][-1]["content"] += (
@@ -381,11 +385,11 @@ class Gateway:
                     and observed["args"].get("choice") == "commit"
                 ):
                     payload["messages"][-1]["content"] += (
-                        " 若已建泵，未追通时立刻 explore(items=全部已保存泵编号整数数组)。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
+                        " 若 openPorts 非空，只能从相应 item 的 ports 键中选有符号起始笔号，禁止猜测。根据第一笔的图层和方向选择工艺出口，批量 advance(trails=[[有符号出口笔号],[另一个出口笔号]])。有未解决的 corrections 先 correct。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
                     )
-                if observed["tool"] == "navigate":
+                if observed["tool"] in ("advance", "navigate"):
                     payload["messages"][-1]["content"] += (
-                        " 从 next 选择真实去向追加到 trail，出口处提交 journey 的 trail 和 types。"
+                        " 已有 exit 的试装，断路检查最近分支或按 openPorts 更改起点。其余未完路线从 next 选真实去向，每次只追加一个键，批量 advance。优先沿主工艺流经计量仪表而非旁通，区分不同用途出口。到 exit 后批量 draft kind=journey,item=原泵编号,trail=已走数组,types=按 stops 顺序。按局部原图逐项判读，斜板和双三角 valve，异径 reducer，流量计 meter。"
                     )
                 if observed["tool"] == "ink_view":
                     payload["messages"][-1]["content"] += (

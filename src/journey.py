@@ -1,6 +1,7 @@
 """把已核实的主体与模型判读的中间符号、接点和出口一起复算。"""
 
 from math import dist
+import re
 from commit_raw import require
 from sketch import make, ink
 from corridor import network, axis
@@ -101,6 +102,60 @@ def piece(m, pens, t):
     return obj
 
 
+def valve_label(m, obj):
+    """只接受原生文字中唯一、与阀体中心对齐的阀号。"""
+    box = obj["bbox"]
+    span = max(box[2] - box[0], box[3] - box[1])
+    x, y = center(box)
+    labels = []
+    for word in m.s.words.values():
+        if not re.fullmatch(
+            r"(?:[A-Z]{0,3}V|VLV)[- ]?\d+(?:[-.]\d+)*[A-Z]?", word["text"], re.I
+        ):
+            continue
+        a, b = center(word["bbox"])
+        if (
+            min(abs(x - a), abs(y - b)) < span * 0.35
+            and dist((x, y), (a, b)) < span * 1.65
+        ):
+            labels.append(word)
+    if len(labels) == 1:
+        obj.update(tag=labels[0]["text"], words=[labels[0]["id"]])
+
+
+def meter_box(m, row):
+    _, ids, a, b = row
+    i = axis(a, b)
+    # M 字或标注线仅在两端面之间，不以字母的斜笔判断阀体。
+    return (
+        any(
+            len(m.v[k]) >= 5 and abs(m.box[k][i] - m.box[k][i + 2]) < dist(a, b) * 0.7
+            for k in ids
+        )
+        and sum(k in m.axes for k in ids) >= 2
+        or any(
+            len(m.v[k]) == 5
+            and m.v[k][0] == m.v[k][-1]
+            and not diagonal(m.v[k], m.tol * 0.5)
+            for k in ids
+        )
+    )
+
+
+def unequal_faces(m, row):
+    _, ids, a, b = row
+    i = axis(a, b)
+    faces = [
+        dist(p, q)
+        for k in ids
+        for p, q in zip(m.v[k], m.v[k][1:])
+        if abs(p[i] - q[i]) < m.tol * 0.25
+        and dist(p, q) > m.tol
+        and min(abs(p[i] - a[i]), abs(p[i] - b[i])) < m.tol
+    ]
+    return len(faces) >= 2 and max(faces) - min(faces) > m.tol
+
+
 def check(m, row, t):
     typ, ids, a, b = row
     if typ == "bridge":
@@ -128,11 +183,19 @@ def check(m, row, t):
             t == "coupling",
             f"{min(ids)} 由 {rails} 条平行及垂直直笔构成，核对接头 coupling",
         )
+    if t == "valve":
+        require(not unequal_faces(m, row), f"{min(ids)} 两端宽度不同，核实是否变径")
+        require(
+            not meter_box(m, row), f"{min(ids)} 斜笔位于矩形表体内部，请复核仪表标识"
+        )
     if t in ("valve", "reducer"):
         require(ds, f"{min(ids)} 无明显斜笔，复查仪表、密封、接头和过滤器")
     if t in ("seal", "meter"):
         require(
-            not ds or any(len(m.v[k]) > 10 for k in ids),
+            not ds
+            or any(len(m.v[k]) > 10 for k in ids)
+            or t == "meter"
+            and meter_box(m, row),
             f"{min(ids)} 存在明显斜边，复查管件",
         )
     if t == "coupling":
@@ -146,17 +209,7 @@ def check(m, row, t):
             f"{min(ids)} 未见密封内部的弧线或波纹，复查邻近仪表及介质标注",
         )
     if t == "reducer":
-        i = axis(a, b)
-        faces = [
-            dist(p, q)
-            for k in ids
-            for p, q in zip(m.v[k], m.v[k][1:])
-            if abs(p[i] - q[i]) < m.tol * 0.25 and dist(p, q) > m.tol
-        ]
-        require(
-            faces and max(faces) - min(faces) > m.tol,
-            f"{min(ids)} 未见不同宽度的两端面",
-        )
+        require(unequal_faces(m, row), f"{min(ids)} 未见不同宽度的两端面")
 
 
 def assemble(s, spec):
@@ -231,10 +284,12 @@ def assemble(s, spec):
             continue
         if typ == "gap":
             obj = piece(m, z, next(labels))
+            if obj["kind"] == "valve":
+                valve_label(m, obj)
             obj.update(form="inline")
             obj["evidence"]["faces"] = [list(a), list(b)]
         else:
-            obj = piece(m, [z], "terminal")
+            obj = piece(m, net.frames.get(z, [z]), "terminal")
             obj.update(role="out", name="出口")
         if first is None:
             old = objects[-1]
@@ -259,7 +314,15 @@ def assemble(s, spec):
         and z in net.arrow_extensions
         and dist(b, net.arrow_extensions[z][2]) < net.e
     }
-    arrows.setdefault(str(previous), []).append(path[-1][1])
+    if path[-1][1] not in arrows.setdefault(str(previous), []):
+        arrows[str(previous)].append(path[-1][1])
+    patches = {
+        str(e["id"]): s.paths[m.bands[number(e["id"])]]["id"]
+        for e in edges
+        if number(e["id"]) in m.bands
+    }
+    if patches:
+        pump["bandPairs"] = patches
     pump.update(
         connection=spec,
         arrows=arrows,
@@ -268,6 +331,33 @@ def assemble(s, spec):
         directionBasis="outlet",
     )
     return objects, edges
+
+
+def correct(failed, op):
+    """只修改已观察走法的类别，仍须通过原始路线的全部复算。"""
+    old = failed.get(op["item"])
+    require(
+        old
+        and set(op) <= {"kind", "item", "types", "changes"}
+        and ("types" in op) != ("changes" in op),
+        "请指定已拒的起点，填 types 或 changes",
+    )
+    if "types" in op:
+        labels = op["types"]
+    else:
+        require(
+            isinstance(old.get("types"), list) and isinstance(op["changes"], dict),
+            "用 types 填完整类别数组",
+        )
+        labels = list(old["types"])
+        for index, new in op["changes"].items():
+            require(
+                str(index).isdigit() and 1 <= int(index) <= len(labels),
+                "更正序号从 1 开始",
+            )
+            labels[int(index) - 1] = new
+    require(labels != old.get("types"), "类别没有变化")
+    return dict(old, types=labels)
 
 
 def apply(s, g, op, offered, read_paths=()):

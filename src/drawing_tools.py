@@ -14,6 +14,9 @@ from split_fields import Extended
 
 
 def rebuild_all(sheet, objects):
+    from pen_parts import check_parts
+
+    check_parts(sheet, objects)
     g = rebuild(sheet, objects)
     g["instrumentLinks"] = [
         dict(src=o["instrument"], dst=o["peer"], paths=o["paths"], process=False)
@@ -46,11 +49,15 @@ class Page:
     def __init__(self, raw):
         self.raw = raw
         self.box = [0, 0, raw["width"], raw["height"]]
-        self.paths = {
-            number(p["id"]): p
-            for p in raw["paths"]
-            if p["kind"] == "path" and p["commands"]
-        }
+        from pen_parts import PartLookup
+
+        self.paths = PartLookup(
+            {
+                number(p["id"]): p
+                for p in raw["paths"]
+                if p["kind"] == "path" and p["commands"]
+            }
+        )
         self.words = {
             number(t["id"]): t for t in raw["texts"] if t["source"] == "PDF text"
         }

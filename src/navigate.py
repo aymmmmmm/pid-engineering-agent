@@ -55,7 +55,12 @@ def follow(net, trail):
         # 先处理处于直管中间、端点确实落在直管上的支路。
         junctions = []
         for j, x, y in net.runs:
-            if j == k or axis(x, y) == i:
+            if (
+                j == k
+                or axis(x, y) == i
+                or k in net.band_axes
+                and j not in net.band_axes
+            ):
                 continue
             for p, q in [(x, y), (y, x)]:
                 if min(dist(p, a), dist(p, b)) > net.e and hits(p, [a, b], net.e):
@@ -71,6 +76,10 @@ def follow(net, trail):
             end = b
             options = list(net.step(k, a, end))
         path.append(("line", k, a, end))
+        if k in net.band_axes and any(
+            j in net.band_axes for typ, j, *_ in options if typ == "line"
+        ):
+            options = [r for r in options if r[0] == "end" or r[1] in net.band_axes]
         exits = [j for typ, j, y, x, cuts in options if typ == "end"]
         occupied = {p for _, _, _, _, cuts in options for c in cuts for p in c[0]}
         moves = {}
@@ -111,8 +120,14 @@ def follow(net, trail):
     raise ValueError("本次追踪超过72段，请从中间的管笔分段检查")
 
 
-def navigate(s, image, seen, trail, read_paths):
-    require(trail and type(trail[0]) == int and abs(trail[0]) in seen, "先查阅起始管笔")
+def navigate(s, image, seen, trail, read_paths, collect=None):
+    require(
+        isinstance(trail, list)
+        and trail
+        and type(trail[0]) == int
+        and abs(trail[0]) in seen,
+        "先查阅起始管笔",
+    )
     m = ink(s)
     net = network(m)
     path, moves = follow(net, trail)
@@ -123,7 +138,7 @@ def navigate(s, image, seen, trail, read_paths):
             seen.add(k)
             continue
         if typ == "end":
-            photos[k] = dict(box=m.box[k])
+            photos[k] = dict(box=union(m.box[j] for j in net.frames.get(k, [k])))
             seen.add(k)
             continue
         if typ == "gap":
@@ -134,7 +149,9 @@ def navigate(s, image, seen, trail, read_paths):
             label = k
             box = m.box[k]
         stops.append([label, typ])
-        photos[label] = dict(box=box)
+        x, y, c, d = box
+        margin = max(c - x, d - y) * 0.3
+        photos[label] = dict(box=[x - margin, y - margin, c + margin, d + margin])
     done = path[-1][0] == "end"
     if done:
         read_paths.add(tuple(trail))
@@ -143,6 +160,8 @@ def navigate(s, image, seen, trail, read_paths):
         r = m.span * 0.034
         photos[0] = dict(box=[x - r, y - r, x + r, y + r])
     seen.update(abs(k) for k in moves)
+    if collect is not None:
+        collect.update(photos)
     return dict(
         trail=trail,
         lines=[k for t, k, a, b in path if t == "line"],
@@ -151,4 +170,161 @@ def navigate(s, image, seen, trail, read_paths):
         at=path[-1][-1],
         next={k: list(map(round, p[1])) for k, p in moves.items()},
         guide="next 为有符号的分支笔号及其终点。把选择追加到 trail 再 navigate，走到出口后用 journey 的 trail 和 types。0 号小图为断点。",
-    ), montage(image, s, list(photos)[:24], symbols=photos)
+    ), montage(
+        image, s, list(photos)[:24], symbols=photos
+    ) if photos and collect is None else None
+
+
+def advance(s, image, seen, trails, read_paths):
+    """同时观察多处管口。仅返回调用者选择后的下一处决策，不搜索终点。"""
+    require(
+        isinstance(trails, list) and 1 <= len(trails) <= 16, "每次检查一至十六条走法"
+    )
+    photos = {}
+    rows = []
+    for rank, trail in enumerate(trails, 1):
+        local = {}
+        try:
+            row, _ = navigate(s, image, seen, trail, read_paths, local)
+        except (ValueError, TypeError, KeyError, IndexError) as error:
+            rows.append(dict(trail=trail, rejected=str(error)))
+            continue
+        row.pop("guide")
+        if not row["next"] and not row["exit"]:
+            row["blocked"] = (
+                "这里无可走的分支，回到 openPorts 或最近分支重新选择。不要编造笔号。"
+            )
+        if 0 in local:
+            row["view"] = -rank
+            photos[-rank] = local.pop(0)
+        photos.update(local)
+        rows.append(row)
+    ordered = sorted(photos, key=lambda k: k >= 0)[:28]
+    return dict(
+        steps=rows,
+        guide="view 负号图为分支，next 键为备选方向及管笔号，值为该笔终点。追加选定键再 advance，已有 exit 的保持原 trail 供 journey 试装。",
+    ), montage(image, s, ordered, symbols=photos) if ordered else None
+
+
+def alternatives_seen(history, steps):
+    """回到已看过的最近分支，仅展示尚未试过的选择，不替模型走下一段。"""
+    attempted = set()
+    branches = {}
+    arrived = {}
+    for record in history:
+        if record["tool"] not in ("advance", "navigate"):
+            continue
+        result = record["result"]
+        for row in result.get("steps", [result]):
+            trail = row.get("trail")
+            if (
+                not isinstance(trail, list)
+                or not trail
+                or not all(type(k) is int for k in trail)
+            ):
+                continue
+            seq = tuple(trail)
+            attempted.update(seq[:i] for i in range(1, len(seq) + 1))
+            if row.get("next"):
+                branches[seq] = [int(j) for j in row["next"]]
+            if row.get("exit"):
+                arrived[seq] = dict(trail=trail, exit=row["exit"], stops=row["stops"])
+    for row in steps:
+        trail = row.get("trail")
+        if (
+            not isinstance(trail, list)
+            or not trail
+            or not all(type(k) is int for k in trail)
+        ):
+            continue
+        if row.get("next") or row.get("exit"):
+            continue
+        seq = tuple(trail)
+        known = [v for k, v in arrived.items() if k[0] == seq[0]]
+        if known:
+            row["previousExits"] = known[:4]
+        for i in range(len(seq) - 1, 0, -1):
+            prefix = seq[:i]
+            other = [
+                [*prefix, k]
+                for k in branches.get(prefix, [])
+                if prefix + (k,) not in attempted and k != seq[i]
+            ]
+            if other:
+                row["backtrack"] = other
+                row["action"] = (
+                    "当前走法已中断，不要再追加。按图在 backtrack 中选一条完整数组重新 advance。"
+                )
+                break
+
+
+def mouths(s, graph, seen, items):
+    """按实际管口或已读轮廓查外接管，既有工程对象也可反查。"""
+    from sheet import number
+
+    require(
+        isinstance(items, list)
+        and 1 <= len(items) <= 16
+        and all(type(k) is int for k in items),
+        "提供一至十六个对象或已查阅的原笔号",
+    )
+    m = ink(s)
+    net = network(m)
+    objects = {number(o["id"]): o for o in graph["objects"]}
+    rows = {}
+    for k in items:
+        obj = objects.get(k)
+        require(obj is not None or k in seen and k in m.v, "先查看起始原笔")
+        ids = [number(p) for p in obj["paths"]] if obj else [k]
+        b = obj["bbox"] if obj else m.box[k]
+        ports = obj.get("ports", []) if obj else []
+        candidates = starts(net, ids, b)
+        for port in ports:
+            for j, x, y in net.runs:
+                if s.paths[j]["id"] != port.get("source") or j in ids:
+                    continue
+                for a, c in ((x, y), (y, x)):
+                    if dist(port["point"], a) < net.e and not contains(b, *c, net.e):
+                        candidates.append((signed(j, a, c), a, c))
+        seen.update(abs(t) for t, _, _ in candidates)
+        rows[k] = [
+            dict(start=t, at=a, to=c, layer=s.paths[abs(t)].get("layer", ""))
+            for t, a, c in dict.fromkeys(candidates)
+        ]
+    return dict(
+        contacts=rows,
+        guide="按原图判断进出方向，选择 start 调用 advance。接触不证明流向，反查不可直接作为正向输送。",
+    )
+
+
+def open_ports(s, graph, seen, failures):
+    """列出正式图中还没有接管的手工主体。只提供实际接触的第一笔。"""
+    m = ink(s)
+    net = network(m)
+    rows = {}
+    from sheet import number
+
+    for obj in graph["objects"]:
+        if not obj.get("sketch") or obj.get("ports"):
+            continue
+        item = number(obj["id"])
+        ids = [number(v) for v in obj["paths"]]
+        ends = starts(net, ids, obj["bbox"])
+        seen.update(abs(j) for j, _, _ in ends)
+        rows[item] = dict(
+            tag=obj["tag"],
+            kind=obj["kind"],
+            ports={
+                j: dict(
+                    to=list(map(round, b)),
+                    layer=s.paths[abs(j)].get("layer", ""),
+                    at=list(map(round, a)),
+                )
+                for j, a, b in ends
+            },
+        )
+        if item in failures:
+            rows[item]["retry"] = failures[item]
+        if len(rows) >= 16:
+            break
+    return rows
