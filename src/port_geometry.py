@@ -61,7 +61,18 @@ def split_frames(m, e):
     def cell(p):
         return tuple(round(x / e) for x in p)
 
-    for k, v in m.v.items():
+    from part_graph import boundary
+
+    # 标注层只用于核实闭合接续框，不把标注线加入工艺管网。
+    candidates = dict(m.v)
+    for k, p in m.s.paths.items():
+        if (
+            k not in candidates
+            and "SYMB" in (p.get("layer") or "").upper()
+            and not p.get("dash")
+        ):
+            candidates[k] = boundary(p)
+    for k, v in candidates.items():
         if not 2 <= len(v) <= 7 or max(dimensions(m.box[k])) > m.span * 0.09:
             continue
         if any(
@@ -70,7 +81,7 @@ def split_frames(m, e):
             continue
         for line in (v, v[::-1]):
             cells[cell(line[0])].append((k, line))
-    for k, vs in m.v.items():
+    for k, vs in candidates.items():
         if len(vs) != 3:
             continue
         a, p, b = vs

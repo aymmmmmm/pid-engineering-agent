@@ -53,6 +53,14 @@ def groups(m):
                 if contains(b, *m.box[j][:2]) and contains(b, *m.box[j][2:])
             ]
             ids = sorted(set(inside + items))
+            from corridor import network
+
+            ports = network(m).flange
+            mates = [ports[j] for j in ids if j in ports]
+            if mates and len(ids) + len(mates) <= 80:
+                for j in ids:
+                    choices[j] = sorted(set(ids + mates))
+                continue
             body = nozzle_groups(m, ids)
             if (
                 len(ids) <= 80
@@ -244,7 +252,14 @@ def supported(m, ids, b):
             break
         edges = keep
     if not edges:
-        return False
+        # 成对法兰加上设备层的封闭多弧壳体。外管端面独立于泵的上盖。
+        pairs = network(m).flange
+        return (
+            any(k in ids and j in ids for k, j in pairs.items())
+            and sum(len(m.v[k]) > 10 and equipment_layer(m.s.paths[k]) for k in ids)
+            >= 4
+            and all(equipment_layer(m.s.paths[k]) or k in pairs.values() for k in ids)
+        )
     core = union([*pts[i], *pts[i]] for pair in edges for i in pair)
     return (
         min(dimensions(core)) > 2 * m.tol

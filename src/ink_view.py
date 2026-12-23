@@ -133,6 +133,9 @@ class Ink:
         self.scan()
         self.cluster()
         self.close_pairs()
+        from port_repair import split_housings
+
+        split_housings(self)
         from pen_parts import PartLookup
 
         self.box = PartLookup(self.box, s.paths, "bbox")

@@ -19,6 +19,14 @@ def classify(m, row):
     typ, ids, a, b = row
     if typ == "bridge":
         return "bridge"
+    from port_repair import accessory
+
+    if accessory(m, ids):
+        return "fitting"
+    if any("INST" in (m.s.paths[k].get("layer") or "") for k in ids) and any(
+        len(m.v[k]) > 12 for k in ids
+    ):
+        return "meter"
     if meter_box(m, row):
         return "meter"
     if unequal_faces(m, row) and any(diagonal(m.v[k], m.tol * 0.65) for k in ids):

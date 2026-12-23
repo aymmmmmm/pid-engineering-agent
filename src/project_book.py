@@ -203,6 +203,7 @@ class Book:
                 "gallery",
                 "zoom",
                 "advance",
+                "backtrace",
                 "inspect",
                 "read_area",
                 "dissect",

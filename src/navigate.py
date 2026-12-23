@@ -15,13 +15,24 @@ def signed(k, a, b):
     return k if b[i] > a[i] else -k
 
 
+def initial(net, k, a, b):
+    # 折线首尾同号时，以两端在主轴上的相对位置决定进入方向。
+    v = net.m.v.get(k, [])
+    if k in net.detached:
+        return (k if (v[-1][0], v[-1][1]) > (v[0][0], v[0][1]) else -k) * (
+            1 if dist(a, v[0]) < net.e else -1
+        )
+    return signed(k, a, b)
+
+
 def starts(net, ids, box):
     return [
-        (signed(k, a, b), a, b)
-        for k, x, y in net.runs
+        (initial(net, k, a, b), a, b)
+        for k, x, y in net.port_segments()
         if k not in ids
         for a, b in [(x, y), (y, x)]
-        if contains(box, *a, net.e)
+        if (k not in net.detached or a in (net.m.v[k][0], net.m.v[k][-1]))
+        and contains(box, *a, net.e)
         and (
             not contains(box, *b, net.e)
             or (
@@ -33,20 +44,28 @@ def starts(net, ids, box):
     ]
 
 
-def follow(net, trail):
+def follow(net, trail, *, reverse=False):
+    sense = -1 if reverse else 1
     require(
         isinstance(trail, list)
         and 1 <= len(trail) <= 64
         and all(type(v) == int and v != 0 for v in trail),
         "trail 填有方向的原笔号",
     )
+    from port_repair import activate
+
+    net = activate(net, trail)
     start, *decisions = trail
     segments = [
         (a, b)
         for k, x, y in net.runs
         if k == abs(start)
         for a, b in [(x, y), (y, x)]
-        if signed(k, a, b) == start
+        if initial(net, k, a, b) == start
+        and (
+            k not in net.recovered
+            or not any(j == k and dist(z, b) > net.e for j, z in net.contact(a))
+        )
     ]
     require(len(segments) == 1, "起始笔应是方向唯一的直线")
     a, b = segments[0]
@@ -57,14 +76,17 @@ def follow(net, trail):
         require((k, a, b) not in visited, "重复走回原管段，请更改分支")
         visited.add((k, a, b))
         arrow = net.arrow_extensions.get(k)
-        require(not arrow or signed(k, a, b) * arrow[1] > 0, "行进方向与原图箭头相反")
+        require(
+            not arrow or sense * signed(k, a, b) * arrow[1] > 0,
+            "行进方向与原图箭头相反",
+        )
         i = axis(a, b)
         # 先处理处于直管中间、端点确实落在直管上的支路。
         junctions = []
         for j, x, y in net.runs:
             if (
                 j == k
-                or axis(x, y) == i
+                or (axis(x, y) == i and j not in net.recovered)
                 or k in net.band_axes
                 and j not in net.band_axes
             ):
@@ -101,14 +123,17 @@ def follow(net, trail):
             if axis(x, y) == i and (y[i] - x[i]) * (end[i] - a[i]) <= 0:
                 continue
             sign = signed(j, x, y)
-            if j in net.arrow_extensions and sign * net.arrow_extensions[j][1] < 0:
+            if (
+                j in net.arrow_extensions
+                and sense * sign * net.arrow_extensions[j][1] < 0
+            ):
                 continue
             require(
                 sign not in moves or moves[sign] == (x, y, cuts),
                 "该笔含多个同向子段，需单独核对",
             )
             moves[sign] = (x, y, cuts)
-        if len(exits) == 1 and not moves:
+        if not reverse and len(exits) == 1 and not moves:
             require(not decisions, "出口后仍有多余分支选择")
             return path + [("end", exits[0], end, end)], {}
         if len(moves) != 1:
@@ -159,6 +184,7 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
         stops.append([label, typ])
         if typ == "gap":
             from journey import unequal_faces, meter_box
+            from port_repair import accessory
 
             row = (typ, k, a, b)
             section_info.append(
@@ -167,6 +193,8 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
                     pens=list(k),
                     unequal=unequal_faces(m, row),
                     box=meter_box(m, row),
+                    pipeFitting=accessory(m, k),
+                    layers=sorted({s.paths[j].get("layer") or "" for j in k}),
                 )
             )
         x, y, c, d = box
@@ -185,6 +213,11 @@ def navigate(s, image, seen, trail, read_paths, collect=None):
     return dict(
         trail=trail,
         sections=section_info,
+        restored=[
+            dict(net.recovered[j], at=a, to=b)
+            for t, j, a, b in path
+            if t == "line" and j in net.recovered
+        ],
         lines=[k for t, k, a, b in path if t == "line"],
         stops=stops,
         exit=path[-1][1] if done else None,
@@ -338,6 +371,7 @@ def open_ports(s, graph, seen, failures):
             ports={
                 j: dict(
                     to=list(map(round, b)),
+                    recovered=net.recovered.get(abs(j)),
                     layer=s.paths[abs(j)].get("layer", ""),
                     at=list(map(round, a)),
                 )

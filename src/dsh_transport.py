@@ -285,9 +285,14 @@ class Gateway:
             if "mcp__pid__learn" in tools and left > reserve + 12:
                 # 调查时先查目录和原图，再对照同页样本。允许证据不足时记待核。
                 seen = {r["tool"] for r in history if "rejected" not in r["result"]}
-                if len(history) < 10:
+                if len(history) < 14:
                     if "plate" not in seen:
                         tools &= {"mcp__pid__catalog", "mcp__pid__plate"}
+                    elif (
+                        "learn" not in seen
+                        and sum(t["tool"] == "plate" for t in history) >= 4
+                    ):
+                        tools &= {"mcp__pid__learn"}
                     elif "learn" not in seen:
                         tools &= {
                             "mcp__pid__catalog",
@@ -295,6 +300,11 @@ class Gateway:
                             "mcp__pid__learn",
                             "mcp__pid__recall",
                         }
+                    elif (
+                        "patterns" not in seen
+                        and sum(t["tool"] == "plate" for t in history) >= 5
+                    ):
+                        tools &= {"mcp__pid__patterns"}
                     elif "patterns" not in seen:
                         tools &= {
                             "mcp__pid__patterns",
@@ -302,6 +312,19 @@ class Gateway:
                             "mcp__pid__recall",
                         }
             study = "mcp__pid__learn" in self.tools
+            if study and left > reserve + 3 and history and not pending:
+                last = history[-1]
+                if (
+                    last["tool"] == "advance"
+                    and last["result"].get("ready")
+                    and "mcp__pid__draft" in tools
+                ):
+                    tools &= {
+                        "mcp__pid__draft",
+                        "mcp__pid__dissect",
+                        "mcp__pid__backtrace",
+                        "mcp__pid__learn",
+                    }
             if left <= (reserve + 2 if study else 9):
                 tools = tools - {
                     "mcp__pid__draft",
@@ -417,11 +440,11 @@ class Gateway:
                 data = observed["result"]
                 if observed["tool"] == "patterns":
                     payload["messages"][-1]["content"] += (
-                        " 先用 learn 引用 patterns 的 step 修订同名泵体规则。根据实际泵口与位号判断全部同类设备，之后批量 draft。"
+                        " closed=false 时不能直接当泵。结合附近 PUMP 说明、原图、closed=true、external 中的弯管和实际管口区分泵壳与长圆管号框。先用 learn 引用 patterns 的 step 修订同名泵体规则。根据实际泵口与位号判断全部同类设备，之后批量 draft。"
                     )
                 if observed["tool"] == "learn" and data.get("saved"):
                     payload["messages"][-1]["content"] += (
-                        " 用 draft 批量试装每台已核实的泵，每项填 kind=symbol,type=pump,basis=刚引用 patterns 的泵体规则名,item=对应整数,tag=对应位号，按知识取笔无需抄写 pens。若未引用则按 patterns 的 expand 填 expand:true。"
+                        " 用 draft 批量试装每台已核实的泵，每项填 kind=symbol,type=pump,basis=刚引用 patterns 的泵体规则名,item=对应整数。仅当 text 里有清晰对应的位号时才填 tag，其余先不填 tag，按知识取笔无需抄写 pens。若未引用则按 patterns 的 expand 填 expand:true。"
                         if any(t["tool"] == "patterns" for t in history)
                         else " 接下来 patterns 对照工艺图的重复部件，再按同名规则修订。"
                     )
@@ -442,15 +465,24 @@ class Gateway:
                     and observed["args"].get("choice") == "commit"
                 ):
                     payload["messages"][-1]["content"] += (
-                        " 若 openPorts 非空，只能从相应 item 的 ports 键中选有符号起始笔号，禁止猜测。根据第一笔的图层和方向选择工艺出口，批量 advance(trails=[[有符号出口笔号],[另一个出口笔号]])。有未解决的 corrections 先 correct。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
+                        (
+                            " 按图在 terminals 键中选择下游接续框。先 backtrace(terminal=框编号,basis=终点规则名,choices=[]) 核对，再正追。"
+                            if data.get("terminals") and data.get("openPorts")
+                            else ""
+                        )
+                        + " 若 openPorts 非空，只能从相应 item 的 ports 键中选有符号起始笔号，禁止猜测。根据第一笔的图层和方向选择工艺出口，批量 advance(trails=[[有符号出口笔号],[另一个出口笔号]])。有未解决的 corrections 先 correct。已追通可根据 gallery.text 附近原文再 draft kind=symbol，同 item 和 tag 补录有证据的位号。"
+                    )
+                if observed["tool"] == "backtrace":
+                    payload["messages"][-1]["content"] += (
+                        " 现在按 openPorts 从泵的外管正追，按原图选排出口，重点看 recovered 标出的遗漏弯管，批量 advance。"
                     )
                 if observed["tool"] in ("advance", "navigate"):
                     payload["messages"][-1]["content"] += (
-                        " 已有 exit 的试装，断路检查最近分支或按 openPorts 更改起点。其余未完路线从 next 选真实去向，每次只追加一个键，批量 advance。优先沿主工艺流经计量仪表而非旁通，区分不同用途出口。到 exit 后批量 draft kind=journey,item=原泵编号,trail=已走数组,types=按 stops 顺序。按局部原图逐项判读，斜板和双三角 valve，异径 reducer，流量计 meter。"
+                        " 有 resume 时用其中完整数组重新 advance，表示原笔与反向路线已相遇，优先核对。已有 exit 的试装，断路检查最近分支或按 openPorts 更改起点。其余未完路线从 next 选真实去向，每次只追加一个键，批量 advance。优先沿主工艺流经计量仪表而非旁通，区分不同用途出口。到 exit 后批量 draft kind=journey,item=原泵编号,trail=已走数组,types=按 stops 顺序。标明 pipeFitting=true 且属于无独立位号的法兰、套管或软接请填 fitting，表体含 FE 填 meter。按局部原图逐项判读，斜板和双三角 valve，异径 reducer，流量计 meter。"
                     )
                 if observed["tool"] == "advance" and data.get("ready"):
                     payload["messages"][-1]["content"] += (
-                        " ready 仅来自已走到的出口。原样复制 ready.trail，不要用 lines 替代，不要追加出口号。逐条核对，用 draft 试装符合图面的 journey，每个 bridge 包括管号框均占一位，填 bridge。空 stops 必须填 types=[]，多台泵分别处理。"
+                        " 先试装 ready，保存后再处理其余路线。ready 仅来自已走到的出口。原样复制 ready.trail，不要用 lines 替代，不要追加出口号。逐条核对，用 draft 试装符合图面的 journey，每个 bridge 包括管号框均占一位，填 bridge。空 stops 必须填 types=[]，多台泵分别处理。"
                     )
                 if observed["tool"] == "ink_view":
                     payload["messages"][-1]["content"] += (

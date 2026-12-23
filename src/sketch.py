@@ -39,9 +39,19 @@ def contours(m, ids):
     )
     pending = set(ids[1:])
     joined = {ids[0]}
+    from corridor import network
+
+    mates = network(m).flange
     while pending:
         adjacent = {
-            k for k in pending if any(within(m.box[j], m.box[k], m.tol) for j in joined)
+            k
+            for k in pending
+            if any(
+                within(m.box[j], m.box[k], m.tol)
+                or mates.get(j) == k
+                or mates.get(k) == j
+                for j in joined
+            )
         }
         require(adjacent, "存在脱离主体的笔，请复查部件归属")
         pending -= adjacent
@@ -98,6 +108,14 @@ def matches(m, b):
         if abs(center(q["bbox"])[0] - x) < size * 0.65
         and abs(center(q["bbox"])[1] - y) < size * 2.6
     ]
+    for label in nearby:
+        if (
+            re.fullmatch(
+                r"(?i)(?:[A-Z]{0,2}P|PUMP|PMP)[- ]+[0-9]+[A-Z]?", label["text"]
+            )
+            and abs(center(label["bbox"])[0] - x) < size * 0.47
+        ):
+            yield label
     for name in nearby:
         if name["text"].upper() != "PUMP":
             continue
@@ -430,6 +448,27 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
         )
         if repeated:
             items[k]["family"] = families[code][0]
+            items[k]["closed"] = bool(
+                curved(m, ids)
+                and (shell(m, ids) or joined_shell(m, ids))
+                or supported(m, ids, b)
+            )
+            items[k]["external"] = [
+                dict(
+                    start=start,
+                    at=[round(q) for q in a],
+                    to=[round(q) for q in z],
+                    repair=net.recovered.get(abs(start)),
+                )
+                for start, a, z in starts(net, ids, b)
+            ]
+            items[k]["nearby"] = [
+                z["text"]
+                for z in sorted(
+                    m.texts, key=lambda w: dist(center(b), center(w["bbox"]))
+                )
+                if dist(center(b), center(z["bbox"])) < m.span * 0.039
+            ][:6]
             items[k]["layers"] = list(
                 dict.fromkeys(s.paths[j].get("layer", "") for j in ids)
             )[:4]
@@ -446,6 +485,10 @@ def gallery(s, image, seen, rect, offset, *, repeated=False):
 
 def patterns(s, image, seen, offset):
     data, photo = gallery(s, image, seen, [0, 0, 100, 100], offset, repeated=True)
+    from countertrace import options
+    from corridor import network
+
+    data["terminals"] = options(network(ink(s)))
     data["guide"] = (
         "family 相同只说明笔数和相对轮廓相近。对照外接管、内部文字和位号区分用途。按 item、pens 保存真正设备，勿将同形仪表或电机直接建成泵。"
     )

@@ -150,7 +150,13 @@ def outlet_frames(m, e):
 
 class Network:
     def __init__(self, m):
+        from port_repair import elbow, flange_pairs, stem, selectable
+
         self.m = m
+        self.recovered = {}
+        self.detached = {}
+        self.flange = dict(flange_pairs(m))
+        self.stems = []
         self.e = m.tol * 0.8
         self.runs = []
         self.ends = defaultdict(list)
@@ -172,6 +178,11 @@ class Network:
         for mark, ids in outlet_frames(m, self.e):
             self.exits.append(mark)
             self.frames[mark[0]] = ids
+        from port_repair import is_frame
+
+        for k, i, d, q in self.exits:
+            if k not in self.frames and is_frame(m, k):
+                self.frames[k] = [k]
         markers = [
             (j, i, sign, q)
             for j, i, sign, q in self.exits
@@ -182,6 +193,28 @@ class Network:
         rails = {k for ids in self.frames.values() for k in ids}
         for k, p in m.s.paths.items():
             if p.get("dash") or k in rails:
+                continue
+            v = m.v.get(k, [])
+            if (
+                len(v) == 2
+                and trunk_layer(p)
+                and (p.get("layer") or "").upper().endswith("PIPE")
+                and min(dimensions(m.box[k])) > self.e * 6
+                and abs(dimensions(m.box[k])[0] - dimensions(m.box[k])[1]) < self.e
+            ):
+                self.runs.append((k, *v))
+                self.recovered[k] = dict(parent=k, kind="斜接管")
+                for a, b in [v, v[::-1]]:
+                    self.ends[self.grid(a)].append((k, a, b))
+                continue
+            joined = stem(m, k)
+            if joined:
+                j, a, b, d, ids = joined
+                self.stems.append((b, d, ids))
+                self.runs.append((j, a, b))
+                self.recovered[j] = dict(parent=k, kind="同笔直管")
+                for x, y in [(a, b), (b, a)]:
+                    self.ends[self.grid(x)].append((j, x, y))
                 continue
             through = through_segment(m.v.get(k, []), self.e)
             if through:
@@ -202,6 +235,12 @@ class Network:
                 ):
                     continue
                 if max(dimensions(m.box[k])) < m.span * 0.026:
+                    if not selectable(m, k):
+                        continue
+                    self.recovered[k] = dict(
+                        parent=k, kind="短弯管" if elbow(m, k) else "局部折管"
+                    )
+                    self.detached[k] = list(zip(v, v[1:]))
                     continue
                 pairs = list(zip(v, v[1:]))
             for a, b in pairs:
@@ -210,7 +249,11 @@ class Network:
                     and (p.get("strokeWidth") or 0) >= m.tol
                     and dist(a, b) > self.e * 2.2
                 )
-                if dist(a, b) < m.span * 0.006 and not trunk:
+                if (
+                    dist(a, b) < m.span * 0.006
+                    and not trunk
+                    and k not in self.recovered
+                ):
                     if k not in m.axes or dist(a, b) < m.tol * 3.2:
                         continue
                     if (
@@ -250,11 +293,17 @@ class Network:
                     if dist(a, p) <= self.e:
                         yield k, b
 
+    def port_segments(self):
+        yield from self.runs
+        for k, pairs in self.detached.items():
+            for a, b in (pairs[0], pairs[-1]):
+                yield k, a, b
+
     def neighbors(self, ids, b):
         m = self.m
         return {
             k
-            for k, a, c in self.runs
+            for k, a, c in self.port_segments()
             if k not in ids
             for p in (a, c)
             if contains(b, *p, self.e)
@@ -308,6 +357,20 @@ class Network:
         t = a[1 - i]
         lo, hi = sorted([a[i], b[i]])
         e = self.e
+        for p, q, ids in self.stems:
+            if min(max(dist(a, p), dist(b, q)), max(dist(a, q), dist(b, p))) < e:
+                faces = [
+                    j
+                    for j in m.axes
+                    if j in m.v
+                    and axis(*m.v[j]) != i
+                    and any(dist(center(m.box[j]), x) < e for x in (p, q))
+                    and abs(
+                        dist(*m.v[j]) - dimensions(union(m.box[h] for h in ids))[1 - i]
+                    )
+                    < e
+                ]
+                return [(ids + faces, a, b)]
         marks = []
         bars = []
         for k, v in m.v.items():
@@ -401,13 +464,16 @@ class Network:
                         and abs(b[1 - i] - q[1 - i])
                         < dimensions(self.m.box[j])[1 - i] * 0.1
                         and any(
-                            hits(b, self.m.v[h], self.e * 0.2) for h in self.frames[j]
+                            hits(b, self.m.v.get(h, []), self.e * 0.2)
+                            for h in self.frames[j]
                         )
                     )
                 )
                 and k not in self.arrow_extensions
             ):
                 yield ("end", j, (), b, [])
+                if j in self.frames:
+                    return
         # 管线若只延伸至实心箭尖且没有后续实接管，可在此结束。
         if k in self.arrow_extensions:
             j, d, end = self.arrow_extensions[k]
@@ -425,13 +491,27 @@ class Network:
             if dist(y, a) > self.e:
                 yield ("line", j, y, b, [])
         for j, x, y in self.runs:
-            if j == k or axis(x, y) == i:
+            if j == k or (axis(x, y) == i and k not in self.recovered):
                 continue
             if hits(b, [x, y], self.e) and min(dist(b, q) for q in (x, y)) > self.e:
                 for q in (x, y):
                     yield ("line", j, q, b, [])
         if any((y[i] - b[i]) * sign > self.e for j, y in self.contact(b)):
             return
+        from port_repair import capsule
+
+        # 标注中的文字也可能由直笔组成，先核实外框再查最近的直笔。
+        for j, x, y in self.runs:
+            if axis(x, y) != i or abs(x[1 - i] - t) > self.e:
+                continue
+            if (y[i] - x[i]) * sign < 0:
+                x, y = y, x
+            if not 10 * self.e < (x[i] - b[i]) * sign < self.m.span * 0.065:
+                continue
+            label = capsule(self.m, b, x, i, self.e)
+            if label:
+                yield ("line", j, y, x, [([], b, x, label)])
+                return
         nexts = []
         for j, x, y in self.runs:
             if axis(x, y) != i or abs(x[1 - i] - t) > self.e:
@@ -454,7 +534,14 @@ class Network:
                 continue
             if gap >= self.m.span * 0.033:
                 continue
-            cut = self.gap(b, x) or self.enclosed(b, x)
+            from port_repair import instrument, pipe_gap
+
+            meter = instrument(self.m, b, x, i, self.e)
+            cut = [(meter, b, x)] if meter else (self.gap(b, x) or self.enclosed(b, x))
+            if not cut:
+                extra = pipe_gap(self.m, b, x, i, self.e)
+                if extra:
+                    cut = [(extra, b, x)]
             if not cut and j not in self.band_axes:
                 from compound import buried_face
 

@@ -69,8 +69,11 @@ class PartLookup(dict):
         super().__init__(items)
         self.paths = paths
         self.field = field
+        self.supplement = {}
 
     def __missing__(self, k):
+        if k in self.supplement:
+            return self.supplement[k]
         if type(k) != int or k < BASE:
             raise KeyError(k)
         if self.paths is None:

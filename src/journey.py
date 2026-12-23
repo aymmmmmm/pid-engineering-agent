@@ -130,6 +130,21 @@ def inline_label(m, obj):
             2 if re.match(r"^\d+-", word["text"]) else 1.65
         ):
             labels.append(word)
+    if obj["kind"] == "meter":
+        fields = [
+            q
+            for q in m.s.words.values()
+            if box[0] <= center(q["bbox"])[0] <= box[2]
+            and box[1] <= center(q["bbox"])[1] <= box[3]
+        ]
+        keys = [q for q in fields if re.fullmatch(r"F(?:E|T|IT|I)", q["text"], re.I)]
+        digits = [q for q in fields if q["text"].isdigit()]
+        if len(keys) == len(digits) == 1:
+            obj.update(
+                tag=keys[0]["text"] + "-" + digits[0]["text"],
+                words=[keys[0]["id"], digits[0]["id"]],
+            )
+            return
     if len(labels) == 1:
         obj.update(tag=labels[0]["text"], words=[labels[0]["id"]])
 
@@ -171,6 +186,11 @@ def check(m, row, t):
     typ, ids, a, b = row
     if typ == "bridge":
         require(t == "bridge", f"{ids} 中间没有实体笔，确认是否跨线留白")
+        return
+    if t == "fitting":
+        from port_repair import accessory
+
+        require(accessory(m, ids), "附件须有成对管端或管件层的套管、接头")
         return
     if t == "bridge":
         raise ValueError(f"{min(ids)} 有 {len(ids)} 笔实际部件，不是留白。请复查原图")
@@ -232,6 +252,10 @@ def assemble(s, spec):
     if "trail" in spec:
         path, _ = follow(net, spec["trail"])
         require(path[-1][0] == "end", "路线尚未到达出口")
+        if spec.get("target"):
+            from countertrace import confirm
+
+            confirm(net, path, spec["target"])
         require(
             (spec["trail"][0], path[0][2])
             in [(k, p) for k, p, q in starts(net, body_ids(pump), pump["bbox"])],
@@ -288,9 +312,16 @@ def assemble(s, spec):
                 edges[-1]["trim"] = True
             previous = z
             continue
-        if typ == "bridge":
-            next(labels)
-            gaps.append(dict(kind="bridge", a=list(a), b=list(b), evidence=[z]))
+        role = next(labels) if typ in ("bridge", "gap") else None
+        if role in ("bridge", "fitting"):
+            gaps.append(
+                dict(
+                    kind=role,
+                    a=list(a),
+                    b=list(b),
+                    evidence=[z] if typ == "bridge" else z,
+                )
+            )
             edges.append(
                 dict(
                     id=s.paths[previous]["id"],
@@ -303,7 +334,7 @@ def assemble(s, spec):
             )
             continue
         if typ == "gap":
-            obj = piece(m, z, next(labels))
+            obj = piece(m, z, role)
             if obj["kind"] in ("valve", "meter"):
                 inline_label(m, obj)
             obj.update(form="inline")
@@ -350,6 +381,13 @@ def assemble(s, spec):
         assumptions=gaps,
         directionBasis="outlet",
     )
+    recovered = [
+        dict(net.recovered[j], a=list(a), b=list(b))
+        for t, j, a, b in path
+        if t == "line" and j in net.recovered
+    ]
+    if recovered:
+        pump["restoredSegments"] = recovered
     return objects, edges
 
 
@@ -411,5 +449,7 @@ def apply(s, g, op, offered, read_paths=()):
         **({"trail": op["trail"]} if "trail" in op else {"choice": op["choice"]}),
         types=op["types"],
     )
+    if op.get("target"):
+        spec["target"] = op["target"]
     added, edges = assemble(s, spec)
     return install(s, g, spec, added, edges)

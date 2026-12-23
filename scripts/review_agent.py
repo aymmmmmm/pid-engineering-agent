@@ -54,6 +54,7 @@ LABELS = {
     "forms": "检索主体",
     "ports": "核对管口",
     "mouths": "查看候选管口和相接原笔",
+    "backtrace": "按项目知识从接续框逆向核对",
     "residual": "检查未归属笔画",
     "trace": "追踪管线",
     "audit": "核对缺项",
