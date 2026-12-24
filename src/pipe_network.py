@@ -244,10 +244,15 @@ def trace(s, bodies, lines, eps):
     for item in ports.values():
         for port in item:
             e = next(
-                e
-                for e in directed
-                if e["id"] == port["source"] and port["point"] in (e["a"], e["b"])
+                (
+                    e
+                    for e in directed
+                    if e["id"] == port["source"] and port["point"] in (e["a"], e["b"])
+                ),
+                None,
             )
+            if e is None:
+                raise ValueError("管口来源笔不在已定向的管网内")
             port["direction"] = "out" if port["point"] == e["a"] else "in"
 
     return dict(lines=directed, additions=additions, ports=dict(ports), pending=pending)

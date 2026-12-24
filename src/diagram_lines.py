@@ -328,10 +328,15 @@ def diagram_network(s, bodies, lines, eps):
             raise ValueError("管口没有成对归属")
         for end in ends:
             edge = next(
-                e
-                for e in directed
-                if e["id"] == end["source"] and end["point"] in (e["a"], e["b"])
+                (
+                    e
+                    for e in directed
+                    if e["id"] == end["source"] and end["point"] in (e["a"], e["b"])
+                ),
+                None,
             )
+            if edge is None:
+                raise ValueError("管口来源笔不在已定向的管网内")
             end["direction"] = "out" if end["point"] == edge["a"] else "in"
         if obj not in bodies:
             additions.append(obj)

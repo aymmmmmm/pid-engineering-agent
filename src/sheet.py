@@ -28,6 +28,15 @@ def points(p):
     ]
 
 
+def edges(p):
+    """直线路径的各条边。子路径之间不相连，闭合指令补回首点。"""
+    for chunk in p["commands"].split("M")[1:]:
+        part = [tuple(map(float, m)) for m in re.findall(r"([-\d.]+) ([-\d.]+)", chunk)]
+        if "Z" in chunk and len(part) > 1 and part[-1] != part[0]:
+            part.append(part[0])
+        yield from zip(part, part[1:])
+
+
 def near_box(pos, b):
     return dist(pos, [min(max(pos[j], b[j]), b[j + 2]) for j in (0, 1)])
 
@@ -40,7 +49,7 @@ def hits(pos, p):
         if a and abs(a - b) < 0.3 and dist(coords[0], coords[-1]) < 0.5:
             return abs(dist(pos, [x, y]) - a) < 0.55
         return min(dist(pos, coords[i]) for i in (0, -1)) < 0.5
-    for u, v in zip(coords, coords[1:]):
+    for u, v in edges(p):
         d = dist(u, v)
         if d == 0:
             continue

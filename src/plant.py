@@ -83,16 +83,18 @@ def rebuild(s, objects):
                         continue
                     route = dict(route, inferences=first["assumptions"])
                 delivery.append(route)
-    return clean(
-        dict(
-            objects=objects,
-            links=links,
-            routes=routes,
-            claims=[],
-            delivery=delivery,
-            auxiliaryLinks=aux,
-        )
+    graph = dict(
+        objects=objects,
+        links=links,
+        routes=routes,
+        claims=[],
+        delivery=delivery,
+        auxiliaryLinks=aux,
     )
+    if getattr(routes, "truncated", False):
+        # 路线枚举达到上限，routes 和 delivery 均不完整，需缩小范围后再查。
+        graph["routesTruncated"] = len(routes)
+    return clean(graph)
 
 
 class Drawing(Sheet):
@@ -166,14 +168,16 @@ def inventory(g, box):
     return [describe(o, box) for o in g["objects"] if visible(o, box)]
 
 
-def jump(rect):
+def jump(rect, page=None):
+    """百分比范围换算为页面坐标。未给页面时沿用早期两张研发图的尺寸。"""
+    page = page or PAGE
     if (
         not isinstance(rect, list)
         or len(rect) != 4
         or any(type(t) not in (int, float) or not 0 <= t <= 100 for t in rect)
     ):
         raise ValueError("坐标不合法")
-    a, b, c, d = [round(v * PAGE[2 + i % 2] / 100) for i, v in enumerate(rect)]
+    a, b, c, d = [round(v * page[2 + i % 2] / 100) for i, v in enumerate(rect)]
     if c - a < 36 or d - b < 36:
         raise ValueError("范围太小或次序不对")
     return [a, b, c, d]

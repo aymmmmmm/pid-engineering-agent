@@ -115,23 +115,90 @@ def arrows(paths):
                 break
 
 
+def open_outline(p, v):
+    """敞口池体的三边轮廓，与 shapes 的判据一致，不作为管线。"""
+    w, h = dimensions(p["bbox"])
+    return (
+        len(v) == 4
+        and h > 45
+        and w > 55
+        and abs(v[0][1] - v[-1][1]) < 1.5
+        and (p["strokeWidth"] or 0) > 1.2
+    )
+
+
+def runs(p):
+    """一笔中可作为管线的折线。单段、两段和四段以上的开口折线沿用原判据。"""
+    parts = [list(map(pt, v)) for v in vertices(p)]
+    if len(parts) == 1:
+        vs = parts[0]
+        if len(vs) == 3 and vs[0] == vs[2] and vs[0] != vs[1]:
+            # 单线后跟闭合指令，画出的仍是一条线段。
+            return [vs[:2]]
+        if len(vs) > 2 and near(vs[0], vs[-1]):
+            return []
+        if len(vs) == 4 and (
+            open_outline(p, vs) or "Z" in p.get("commands", "")
+        ):
+            return []
+        return [vs]
+    # 一笔含多条子路径时，只有全部为开口正交折线才逐条取用。
+    for vs in parts:
+        if (len(vs) > 2 and near(vs[0], vs[-1])) or len(vs) == 4:
+            return []
+        if not all(axis(a, b) is not None for a, b in zip(vs, vs[1:])):
+            return []
+    return parts
+
+
+def clipped(a, b, box):
+    """正交线段与裁剪框的可见部分。完全不可见时返回 None。"""
+    if box is None:
+        return a, b
+    k = axis(a, b)
+    if k is None:
+        return a, b
+    fixed = a[1 - k]
+    if not box[1 - k] - 0.05 <= fixed <= box[3 - k] + 0.05:
+        return None
+    lo, hi = sorted((a[k], b[k]))
+    lo, hi = max(lo, box[k]), min(hi, box[k + 2])
+    if hi <= lo:
+        return None
+    ends = sorted((a, b), key=lambda t: t[k])
+    out = []
+    for t, value in zip(ends, (lo, hi)):
+        q = list(t)
+        q[k] = value
+        out.append(pt(q))
+    return (out[0], out[1]) if a[k] <= b[k] else (out[1], out[0])
+
+
 def pieces(paths):
     # 只取有线宽依据的正交管。两条线中段相交没有自然端点时不设三通。
     for p in paths:
-        if (p["strokeWidth"] or 0) < 1.5 or p["dash"]:
+        if (p["strokeWidth"] or 0) < 1.5 or p["dash"] or p.get("hidden"):
             continue
-        vs = segment(p)
-        if not vs or (len(vs) > 2 and (near(vs[0], vs[-1]) or len(vs) == 4)):
-            continue
-        if not all(axis(a, b) is not None for a, b in zip(vs, vs[1:])):
-            continue
-        for a, b in zip(vs, vs[1:]):
-            if dist(a, b) > 4:
-                yield dict(id=p["id"], a=a, b=b, flow=False)
+        for vs in runs(p):
+            if not all(axis(a, b) is not None for a, b in zip(vs, vs[1:])):
+                continue
+            for a, b in zip(vs, vs[1:]):
+                seen = clipped(a, b, p.get("clip"))
+                if seen is None:
+                    continue
+                a, b = seen
+                if dist(a, b) > 4:
+                    yield dict(id=p["id"], a=a, b=b, flow=False)
 
 
 def shapes(paths):
+    drawn = set()
     for p in paths:
+        # 同一轮廓重复描线时只认第一笔，避免生成重叠的两个主体。
+        same = (p["commands"], p["fill"], p["strokeWidth"])
+        if p["commands"] and same in drawn:
+            continue
+        drawn.add(same)
         b = p["bbox"]
         w, h = dimensions(b)
         if (
@@ -259,17 +326,36 @@ def infrastructure(raw):
             v, p = binds[0]
             o.update(tag=v["tag"], lead=p["id"], instrument=v["id"])
     # 合并绘制精度引起的端点微差。共线分支只在真实端点处分段。
+    # 端点按网格索引，结果与逐个比较相同，笔数多时不再平方增长。
     ends = []
+    grid = {}
+    size = 4.0
+
+    def around(x0, y0, x1, y1):
+        found = []
+        for i in range(int((x0 - 0.5) // size), int((x1 + 0.5) // size) + 1):
+            for j in range(int((y0 - 0.5) // size), int((y1 + 0.5) // size) + 1):
+                found.extend(grid.get((i, j), ()))
+        return sorted(found)
+
     for e in lines:
         for k in ["a", "b"]:
             t = e[k]
-            if not any(near(t, a) for a in ends):
+            if not any(near(t, ends[i]) for i in around(*t, *t)):
+                grid.setdefault((int(t[0] // size), int(t[1] // size)), []).append(
+                    len(ends)
+                )
                 ends.append(t)
     edges = []
     for e in lines:
         a, b = e["a"], e["b"]
+        (x0, x1), (y0, y1) = sorted((a[0], b[0])), sorted((a[1], b[1]))
         cut = sorted(
-            [t for t in ends if point_on(t, a, b, 0.46) or near(a, t) or near(b, t)],
+            [
+                t
+                for t in (ends[i] for i in around(x0, y0, x1, y1))
+                if point_on(t, a, b, 0.46) or near(a, t) or near(b, t)
+            ],
             key=lambda t: dist(a, t),
         )
         for t, q in zip(cut, cut[1:]):
@@ -277,5 +363,9 @@ def infrastructure(raw):
                 edges.append(dict(e, a=t, b=q))
     for o in bodies:
         for port in o["ports"]:
-            port["point"] = next(t for t in ends if near(t, port["point"]))
+            port["point"] = next(
+                ends[i]
+                for i in around(*port["point"], *port["point"])
+                if near(ends[i], port["point"])
+            )
     return nodes + bodies, edges

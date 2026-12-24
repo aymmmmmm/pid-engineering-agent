@@ -381,9 +381,13 @@ def extract_pdf(path, page=1):
     if not native["drawings"] or not any(
         item["kind"] in ("path", "use", "rect") for item in records
     ):
-        raise ValueError(
-            "所选页没有可解析的矢量绘图路径；纯扫描页需要单独的图像识别流程。"
-        )
+        if not records:
+            reason = "所选页是空白页，没有任何图形。"
+        elif any(item["kind"] == "image" for item in records):
+            reason = "所选页只有嵌入图像，纯扫描页需要单独的图像识别流程。"
+        else:
+            reason = "所选页只有文字，没有可追踪的矢量笔画。"
+        raise ValueError("所选页没有可解析的矢量绘图路径；" + reason)
     attach_layers(records, native["drawings"])
     annotations = native["annotations"]
     meta = {k: native[k] for k in ("width", "height", "rotation", "pageCount")}

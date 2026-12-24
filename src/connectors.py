@@ -116,13 +116,15 @@ def reference(obj, words):
 
 def measurements(row, branches, objects):
     segments = [(a, b) for part in row["points"] for a, b in zip(part, part[1:])]
+    if len(segments) == len(row["paths"]):
+        pairs = list(zip(row["paths"], segments))
+    else:
+        # 共用端面的连接没有独立管笔，段数与笔数不再一一对应。改为核对主管笔和位置。
+        pairs = [(source, seg) for source in row["paths"] for seg in segments]
     return [
         dict(tag=objects[t["instrument"]]["tag"], **t)
         for t in branches
-        if any(
-            t["main"] == source and point_on(t["at"], a, b)
-            for source, (a, b) in zip(row["paths"], segments, strict=True)
-        )
+        if any(t["main"] == source and point_on(t["at"], a, b) for source, (a, b) in pairs)
     ]
 
 

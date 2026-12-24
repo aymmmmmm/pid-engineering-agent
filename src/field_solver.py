@@ -16,6 +16,16 @@ LABELS = {
 }
 
 
+# 并联设备之间的无向管段会让可达走法按阶乘增长。超过上限即停止枚举并留下标记。
+ROUTE_LIMIT = 50000
+
+
+class Routes(list):
+    """路线列表。truncated 为真表示枚举达到上限，列表不完整。"""
+
+    truncated = False
+
+
 def role(name):
     for label, pattern in LABELS.items():
         if re.search(pattern, name.upper()):
@@ -130,10 +140,18 @@ def ports_graph(objs, lines):
                                 votes + ([flow] if flow else []),
                             )
                         )
-    routes = []
+    routes = Routes()
+    leaving = defaultdict(list)
     for link in links:
+        leaving[link["src"]].append(link)
+    for link in links:
+        if routes.truncated:
+            break
         q = [([link["src"], link["dst"]], [link])]
         while q:
+            if len(routes) >= ROUTE_LIMIT:
+                routes.truncated = True
+                break
             walk, steps = q.pop()
             routes.append(
                 dict(
@@ -167,10 +185,9 @@ def ports_graph(objs, lines):
                 or len(objs[k]["ports"]) != 2
             ):
                 continue
-            for other in links:
+            for other in leaving[k]:
                 if (
-                    other["src"] == k
-                    and other["dst"] not in walk
+                    other["dst"] not in walk
                     and other["points"][0] != steps[-1]["points"][-1]
                 ):
                     q.append((walk + [other["dst"]], steps + [other]))
@@ -415,6 +432,9 @@ class Field:
                         accepted=matches[0] if len(matches) == 1 else None,
                     )
                 )
-        return dict(
+        result = dict(
             objects=list(objects.values()), links=links, routes=routes, claims=claims
         )
+        if routes.truncated:
+            result["routesTruncated"] = ROUTE_LIMIT
+        return result
