@@ -3,6 +3,7 @@
 import contextlib
 import io
 import random
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -325,6 +326,36 @@ class Geometry(unittest.TestCase):
     def test_jump_uses_given_page(self):
         self.assertEqual(jump([0, 0, 50, 50]), [0, 0, 1224, 792])
         self.assertEqual(jump([0, 0, 50, 50], [0, 0, 1000, 800]), [0, 0, 500, 400])
+
+
+class Forms(unittest.TestCase):
+    def test_page_embedded_as_form_is_expanded(self):
+        """整页内容放在表单对象里时，仍应得到示例图的对象和路线。"""
+        from example import create
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            create(tmp / "plain.pdf")
+            with pymupdf.open(tmp / "plain.pdf") as src, pymupdf.open() as doc:
+                page = doc.new_page(width=500, height=180)
+                page.show_pdf_page(page.rect, src, 0)
+                # 透明组使 Cairo 把整组内容写入 defs，页面只留一个引用。
+                for item in page.get_xobjects():
+                    doc.xref_set_key(
+                        item[0], "Group", "<</S/Transparency/CS/DeviceRGB>>"
+                    )
+                doc.save(tmp / "form.pdf")
+            svg = subprocess.run(
+                ["pdftocairo", "-svg", str(tmp / "form.pdf"), "-"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            self.assertIn('href="#source-', svg)
+            with contextlib.redirect_stdout(io.StringIO()):
+                graph = convert(tmp / "form.pdf", 1, tmp / "out")
+        self.assertEqual(len(graph["objects"]), 2)
+        self.assertEqual(len(graph["delivery"]), 1)
 
 
 if __name__ == "__main__":

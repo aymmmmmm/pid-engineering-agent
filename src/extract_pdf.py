@@ -273,6 +273,61 @@ class SvgGeometry:
         )
 
 
+def inline_forms(root):
+    """把引用整组图形的 use 展开为普通节点。
+
+    PDF 的表单对象（内嵌图、部分 CAD 和排版软件的整页内容）被 Cairo 写入 defs，
+    页面上只留一个 use。不展开时整张图只有一条无法解析的记录。字形和图像引用保持原样。
+    """
+    from copy import deepcopy
+
+    nodes = {node.get("id"): node for node in root.iter() if node.get("id")}
+    for _ in range(8):
+        pending = [
+            node
+            for node in root.iter()
+            if isinstance(node.tag, str)
+            and etree.QName(node).localname == "use"
+            and not any(
+                isinstance(up.tag, str) and etree.QName(up).localname in DEFINITIONS
+                for up in node.iterancestors()
+            )
+        ]
+        changed = False
+        for node in pending:
+            ref = node.get(XLINK) or node.get("href", "")
+            target = nodes.get(ref[1:]) if ref.startswith("#") else None
+            if (
+                target is None
+                or ref[1:].startswith("glyph")
+                or etree.QName(target).localname not in ("g", "symbol")
+            ):
+                continue
+            group = etree.Element(target.tag)
+            for key, value in target.attrib.items():
+                if key != "id":
+                    group.set(key, value)
+            shift = f'translate({node.get("x", 0)},{node.get("y", 0)})'
+            own = " ".join(
+                part for part in (node.get("transform"), shift, target.get("transform")) if part
+            )
+            group.set("transform", own)
+            for key in ("style", "clip-path", "fill", "stroke"):
+                if node.get(key) is not None and group.get(key) is None:
+                    group.set(key, node.get(key))
+            for child in target:
+                copy = deepcopy(child)
+                for inner in copy.iter():
+                    if inner.get("id"):
+                        del inner.attrib["id"]
+                group.append(copy)
+            group.tail = node.tail
+            node.getparent().replace(node, group)
+            changed = True
+        if not changed:
+            break
+
+
 def aligned_drawings(records, drawings):
     """独立渲染器取整页面宽高时，用分布全页的同序端点校准比例和平移。"""
     from statistics import median
@@ -375,6 +430,7 @@ def extract_pdf(path, page=1):
         for v, d in zip(view, [0, 0, native["width"], native["height"]])
     ):
         raise ValueError("PDF 与 SVG 页面坐标系不一致，需先统一页面裁切范围。")
+    inline_forms(root)
     scene = SvgGeometry(root)
     scene.walk(root)
     records = scene.records
