@@ -54,6 +54,16 @@ def overlap(a, b):
     )
 
 
+def center(box):
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def size(t, o):
+    return max(
+        max(b[2] - b[0], b[3] - b[1]) for b in (t["bbox"], o["bbox"])
+    )
+
+
 def match(truth, objects):
     """同类别一对一匹配。标签相同优先，其次按外框重叠从大到小。"""
     pairs = []
@@ -66,6 +76,15 @@ def match(truth, objects):
                 key(o.get("name")),
             )
             share = overlap(t["bbox"], o["bbox"])
+            if t["kind"] == "opc" and not same and share < OVERLAP:
+                # 真值的接续符外框是标注时手画的，常偏出实际图形。名称是标签中的一个词，
+                # 或中心相距不超过较大外框长边的 1.5 倍时也算同一个，按距离取最近的。
+                (x, y), (u, v) = center(t["bbox"]), center(o["bbox"])
+                away = ((x - u) ** 2 + (y - v) ** 2) ** 0.5
+                word = key(o.get("name")) in map(key, t["label"].split())
+                if word and away < 6 * size(t, o) or away <= 1.5 * size(t, o):
+                    pairs.append((2 - word, away, t["id"], o["id"]))
+                continue
             if same or share >= OVERLAP:
                 pairs.append((not same, -share, t["id"], o["id"]))
     found, used = {}, set()

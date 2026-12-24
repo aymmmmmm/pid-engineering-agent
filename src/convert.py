@@ -44,6 +44,14 @@ def convert(
             if trial["objects"]:
                 graph, scale = restore(trial, k), k
                 break
+    recogniser = None
+    if not graph["objects"] and not (with_program or adaptive):
+        # 本项目的符号画法都认不出时，从位号文字出发还原。
+        from tag_objects import build
+
+        tagged = build(raw)
+        if tagged:
+            graph, scale, recogniser = tagged, None, "tag"
     if with_program or adaptive:
         from drawing_tools import Page
         from program_review import prepare
@@ -59,6 +67,8 @@ def convert(
     }
     if scale:
         graph["source"]["scale"] = round(scale, 4)
+    if recogniser:
+        graph["source"]["recogniser"] = recogniser
     graph["profile"] = "actuator" if extended else "standard"
     graph["review"] = "待核" if raw["paths"] else "扫描页缺少矢量原笔，无法还原"
     (directory / "graph.json").write_text(
