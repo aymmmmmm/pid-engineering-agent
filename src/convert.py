@@ -52,6 +52,11 @@ def convert(
         tagged = build(raw)
         if tagged:
             graph, scale, recogniser = tagged, None, "tag"
+            # 管段写回原笔文件，会话据此重算连接。
+            raw["tagged"] = dict(lines=graph.pop("lines"))
+            (directory / "raw-paths.json").write_text(
+                json.dumps(raw, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
     if with_program or adaptive:
         from drawing_tools import Page
         from program_review import prepare

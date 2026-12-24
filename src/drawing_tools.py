@@ -36,6 +36,11 @@ def rebuild_all(sheet, objects):
         for o in objects
         if o["kind"] in ("dash", "meterLead")
     )
+    g["instrumentLinks"].extend(
+        dict(src=o["id"], dst=x["to"], paths=x["paths"], process=False, directed=False)
+        for o in objects
+        for x in o.get("signals", [])
+    )
     taps = [
         dict(o["measurement"], fitting=o["id"]) for o in objects if o.get("measurement")
     ]
@@ -67,6 +72,11 @@ class Page:
 
             self.excluded_regions = list(tables(self))
         _, self.lines = infrastructure(raw)
+        if raw.get("tagged"):
+            # 位号驱动识别的页面沿用它得到的管段。
+            self.lines = [
+                dict(e, a=tuple(e["a"]), b=tuple(e["b"])) for e in raw["tagged"]["lines"]
+            ]
         if raw.get("adaptive") and not raw.get("independentStart"):
             from adaptive_lines import analyze
 
@@ -92,6 +102,9 @@ class Page:
                 continue
             x, y, b, c = o["bbox"]
             faces = [[x, (y + c) / 2], [b, (y + c) / 2]]
+            if o.get("form") == "tagged" and len(o["ports"]) == 2:
+                # 位号驱动识别的阀以管线被切开的两点为端面，不假定阀是水平的。
+                faces = [p["point"] for p in o["ports"]]
             if o.get("form") in ("overlay", "inline") and o.get("evidence", {}).get(
                 "faces"
             ):

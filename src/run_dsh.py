@@ -76,6 +76,12 @@ def config(out):
     ]
 
 
+# 位号驱动识别的页面另加这一段。程序只收了有位号或名称的图形，其余由模型判断。
+TAGGED_NOTE = """
+本页的对象由位号文字还原：程序只收了图上写有位号或名称的图形，并按位号前缀暂定类别，类别以图例为准。先用 leftovers 查看剩余项。groups 是有管口却没有名称的图形，常是未标位号的泵、压缩机、换热器或沿线管件；labels 是没有归到图形上的位号和名称；signals 是一头接仪表圈的细线或虚线。对照原图逐项判断后用 draft：{"kind":"adopt","group":编号,"as":类别,"label":文字编号}，图上确实没有它的文字时以 "unnamed":true 代替 label；{"kind":"signal","item":编号}。不是设备的图形不要收，例如设备内部的盘管和图例。被拒时读拒绝文字里的数值，换一个依据，不要原样重试。
+"""
+
+
 def run(out, goal, url, budget, timeout, stepwise=False):
     from deepseek_harness import DeepSeekHarness
 
@@ -152,6 +158,9 @@ def run(out, goal, url, budget, timeout, stepwise=False):
     if "heldOut" not in log.get("project", {}):
         # 本页提取方式不支持的工具只会被拒，不提供给模型。
         available = page_tools(read(out / "raw-paths.json"), available)
+        if "leftovers" in available:
+            prompt += TAGGED_NOTE
+            log["taggedNote"] = digest(TAGGED_NOTE.encode())
     log.update(stepwise=stepwise, availableTools=sorted(available))
     gw = Gateway(out, url, available, budget, timeout)
     try:

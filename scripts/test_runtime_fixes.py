@@ -19,7 +19,14 @@ sys.path[:0] = [
 ]
 
 import dsh_transport as transport
-from pid_mcp import ADAPTIVE_TOOLS, TOOLS, TOPOLOGY_TOOLS, Workspace, page_tools
+from pid_mcp import (
+    ADAPTIVE_TOOLS,
+    TAG_TOOLS,
+    TOOLS,
+    TOPOLOGY_TOOLS,
+    Workspace,
+    page_tools,
+)
 from test_discovery import OP, bench
 from vision import save
 
@@ -330,8 +337,10 @@ class WorkspaceTest(unittest.TestCase):
         self.assertFalse(plain & (ADAPTIVE_TOOLS | TOPOLOGY_TOOLS))
         self.assertTrue({"overview", "survey", "draft", "submit"} <= plain)
         outlines = page_tools(dict(adaptive={}), TOOLS)
-        self.assertEqual(TOOLS - outlines, TOPOLOGY_TOOLS)
-        self.assertEqual(page_tools(dict(adaptive=dict(fieldSurvey=True)), TOOLS), TOOLS)
+        self.assertEqual(TOOLS - outlines, TOPOLOGY_TOOLS | TAG_TOOLS)
+        self.assertEqual(
+            page_tools(dict(adaptive=dict(fieldSurvey=True)), TOOLS), TOOLS - TAG_TOOLS
+        )
         w = workspace(self.tmp.name)
         for name in sorted(ADAPTIVE_TOOLS | TOPOLOGY_TOOLS):
             # 网关不提供的工具即使被调用，也给出可读原因。

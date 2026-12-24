@@ -54,7 +54,11 @@ TOPOLOGY_TOOLS = {
     "inspect_route",
 }
 
+# 只有位号驱动识别的页面才有剩余项可列。
+TAG_TOOLS = {"leftovers"}
+
 TOOLS = {
+    "leftovers",
     "inspect_route",
     "gallery",
     "divide",
@@ -96,12 +100,13 @@ TOOLS = {
 
 def page_tools(raw, names):
     """按页面提取方式去掉必然被拒的工具，避免模型白耗请求。"""
+    names = set(names) - (set() if raw.get("tagged") else TAG_TOOLS)
     adaptive = raw.get("adaptive")
     if not isinstance(adaptive, dict):
-        return set(names) - ADAPTIVE_TOOLS - TOPOLOGY_TOOLS
+        return names - ADAPTIVE_TOOLS - TOPOLOGY_TOOLS
     if not adaptive.get("fieldSurvey"):
-        return set(names) - TOPOLOGY_TOOLS
-    return set(names)
+        return names - TOPOLOGY_TOOLS
+    return names
 
 
 def explain(exc):
@@ -169,6 +174,7 @@ class Workspace:
         self.failed_creations = set()
         self.failed_builds = set()
         self.observed = set()
+        self.leftovers_seen = False
         self.walked = set()
         self.explored = set()
         self.mapped = set()
@@ -226,7 +232,15 @@ class Workspace:
 
                     op, source = apply_example(self.book, self.history, op)
                     applied.append(dict(source, index=index))
-                if op["kind"] == "regroup":
+                if op["kind"] in ("adopt", "signal"):
+                    import leftovers
+
+                    require(self.s.raw.get("tagged"), "本页不是位号驱动识别的页面")
+                    require(self.leftovers_seen, "请先用 leftovers 查看剩余项")
+                    stage = rebuild_all(
+                        self.s, getattr(leftovers, op["kind"])(self.s, stage, op)
+                    )
+                elif op["kind"] == "regroup":
                     from fragments import regroup
 
                     stage = regroup(self.s, stage, op, self.ink_seen | self.seen)
@@ -543,6 +557,13 @@ class Workspace:
         if name in BOOK_TOOLS:
             require(self.book is not None, "本次未提供项目资料")
             return self.book.invoke(self, name, args)
+        if name == "leftovers":
+            import leftovers
+
+            require(self.s.raw.get("tagged"), "本页不是位号驱动识别的页面，此工具不可用")
+            rows = leftovers.survey(self.s, d.current)[0]
+            self.leftovers_seen = True
+            return rows, None
         if name == "inspect_route":
             from mapped_route import inspect_route
 
@@ -1050,6 +1071,11 @@ class Workspace:
                 missing = [z for z in missing if z != args["zone"]]
         self.history.append(record)
         save(self.root / "history.json", self.history)
+        if isinstance(result, dict) and ("rejected" in result or "results" in result):
+            # 旁路记录，不进入历史，也不改变模型看到的内容。
+            from rejections import summary
+
+            save(self.root / "rejections.json", summary(self.history))
         if self.d.finished or before != record["after"] or name in ("decide", "record"):
             self.export()
         if self.d.finished:
@@ -1120,6 +1146,17 @@ def serve(root):
             if picture
             else dump(value)
         )
+
+    @server.tool()
+    def leftovers(why: str):
+        """列出位号驱动识别之后没有归属的图形、文字和信号线候选。
+
+        groups 是有管口但没有名称的图形，labels 是没有归到图形上的位号和名称，
+        signals 是一头接仪表圈的虚线或细线。看图判断后用 draft 收进图里：
+        {kind: "adopt", group: 编号, as: 类别, label: 文字编号} 或以 unnamed: true 代替 label；
+        {kind: "signal", item: 信号线编号}。几何由程序核对。
+        """
+        return invoke("leftovers", dict(why=why))
 
     @server.tool()
     def compare_views(steps: list[int], why: str):

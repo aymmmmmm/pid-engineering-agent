@@ -138,7 +138,7 @@ def clusters(items, m):
         dict(
             bbox=union(a["bbox"] for a in g),
             paths=sorted({a["id"] for a in g}),
-            parts=sorted([a["key"][0], a["key"][1]] for a in g),
+            subpaths=sorted([a["key"][0], a["key"][1]] for a in g),
             keys={a["key"] for a in g},
             atoms=g,
         )
@@ -298,7 +298,7 @@ def frame(page, top, low):
     )
     # 先找单独一条闭合轮廓。上下叠放的几个仪表框彼此相接，按相接成组会并成一个。
     found = [
-        dict(bbox=a["bbox"], paths=[a["id"]], parts=[list(a["key"])], keys={a["key"]})
+        dict(bbox=a["bbox"], paths=[a["id"]], subpaths=[list(a["key"])], keys={a["key"]})
         for a in near
         if a["closed"] and holds(a)
     ] or [g for g in clusters(near, 0.12 * h) if holds(g)]
@@ -310,7 +310,7 @@ def frame(page, top, low):
     return dict(
         bbox=union(g["bbox"] for g in chosen),
         paths=sorted({k for g in chosen for k in g["paths"]}),
-        parts=sorted(k for g in chosen for k in g["parts"]),
+        subpaths=sorted(k for g in chosen for k in g["subpaths"]),
         keys={k for g in chosen for k in g["keys"]},
     )
 
@@ -433,9 +433,17 @@ def attach(o, edges, tol):
 
 
 def recognise(raw):
+    found = analyse(raw)
+    return found.objects, found.edges, found.anonymous
+
+
+def analyse(raw):
+    """识别结果连同没有归属的图形和文字。后者交给会话里的模型判断。"""
     page = Page(raw)
     if not page.h or not page.width:
-        return [], [], []
+        return SimpleNamespace(
+            objects=[], edges=[], anonymous=[], groups=[], labels=[], page=page
+        )
     h = page.h
     objects, used = [], set()
 
@@ -454,7 +462,7 @@ def recognise(raw):
                 name="",
                 bbox=ring["bbox"],
                 paths=ring["paths"],
-                parts=ring["parts"],
+                subpaths=ring["subpaths"],
                 words=[top["id"], low["id"]],
                 ports=[],
             )
@@ -520,7 +528,7 @@ def recognise(raw):
                 name=" ".join(r["text"] for r in inside),
                 bbox=g["bbox"],
                 paths=g["paths"],
-                parts=g["parts"],
+                subpaths=g["subpaths"],
                 words=[w for r in inside for w in r["words"]],
                 tip=tip(points, g["bbox"]),
                 ports=[],
@@ -529,6 +537,19 @@ def recognise(raw):
     taken = {w for o in objects for w in o["words"]}
     rows = [r for r in rows if not taken & set(r["words"])]
     groups = [g for g in groups if g not in shapes]
+    for g in groups:
+        # 两端都落在同一个小图形外框里的直笔是图形自己的边，例如阀两端的竖线，不是管线。
+        if max(dimensions(g["bbox"])) > 6 * h:
+            continue
+        inner = [
+            e
+            for e in edges
+            if not e["flow"]
+            and all(contains(g["bbox"], *t, 0.05 * h) for t in (e["a"], e["b"]))
+        ]
+        for e in inner:
+            edges.remove(e)
+        g["paths"] = sorted(set(g["paths"]) | {e["id"] for e in inner})
     for g in groups:
         attach(g, edges, 0.3 * h)
         if not g["ports"] and max(dimensions(g["bbox"])) <= 6 * h:
@@ -552,6 +573,7 @@ def recognise(raw):
                 # 阀的位号优先归给小图形，免得占去旁边设备的主体。
                 odd = valve and size > 6 * h
                 claims.append((named, odd, not holds, size if holds else d, i, r, m))
+    found = list(labels(rows))
     owner, given = {}, set()
     for *_, i, r, m in sorted(claims, key=lambda c: c[:5]):
         if i in owner or r["text"] in given:
@@ -578,7 +600,7 @@ def recognise(raw):
                 name="" if m else r["text"],
                 bbox=g["bbox"],
                 paths=g["paths"],
-                parts=g["parts"],
+                subpaths=g["subpaths"],
                 words=r["words"],
                 ports=g["ports"],
                 kindBasis=basis,
@@ -591,8 +613,8 @@ def recognise(raw):
         if i in owner or len(g["ports"]) != 2 or max(dimensions(g["bbox"])) > 6 * h:
             continue
         a, b = (tuple(p["point"]) for p in g["ports"])
-        edges.append(dict(id=g["paths"][0], a=a, b=b, flow=False, inferred=True))
-        anonymous.append(dict(bbox=g["bbox"], paths=g["paths"], parts=g["parts"]))
+        edges.append(dict(id=g["paths"][0], a=a, b=b, flow=False, bridge=True))
+        anonymous.append(dict(bbox=g["bbox"], paths=g["paths"], subpaths=g["subpaths"]))
 
     for o in objects:
         if o["kind"] != "terminal":
@@ -614,13 +636,24 @@ def recognise(raw):
         or o["kind"] != "terminal"
         and o["ports"]
     ]
-    ids = Counter(o["id"] for o in kept)
-    for o in kept:
-        # 一笔里画了几个对象时，用子路径序号区分编号。
-        if ids[o["id"]] > 1:
-            o["id"] = f"{o['id']}.{o['parts'][0][1]}"
+    seen = set()
+    for n, o in enumerate(kept):
+        # 一笔里画了几个对象时，改用该对象自己的另一条原笔作编号，没有时另起编号。
+        if o["id"] in seen:
+            o["id"] = next(
+                (k for k in o["paths"] if k not in seen), f"geo-{900000 + n}"
+            )
+        seen.add(o["id"])
         o["source"] = "位号"
-    return kept, edges, anonymous
+    spare = [
+        dict(g, inline=g["bbox"] in [a["bbox"] for a in anonymous])
+        for i, g in enumerate(groups)
+        if i not in owner
+    ]
+    loose = [r for r in found if r["text"] not in given]
+    return SimpleNamespace(
+        objects=kept, edges=edges, anonymous=anonymous, groups=spare, labels=loose, page=page
+    )
 
 
 def build(raw):
@@ -633,4 +666,6 @@ def build(raw):
     graph = rebuild(SimpleNamespace(lines=edges), objects)
     graph["instrumentLinks"] = []
     graph["anonymous"] = anonymous
+    # 会话要用同一批管段重算连接，随图一并交出。
+    graph["lines"] = [dict(e, a=list(e["a"]), b=list(e["b"])) for e in edges]
     return graph
