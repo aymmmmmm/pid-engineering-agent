@@ -50,13 +50,13 @@ def inline_pens(objects):
 
 def active_lines(sheet, objects):
     lines = sheet.lines
-    if any(e.get("bridge") for e in lines):
+    if any(e.get("standIn") for e in lines):
         # 无名的沿线图形由一段桥接线代过。图形成为对象后，它两个管口之间的桥接线作废。
         ports = [{tuple(p["point"]) for p in o["ports"]} for o in objects]
         lines = [
             e
             for e in lines
-            if not e.get("bridge")
+            if not e.get("standIn")
             or not any({tuple(e["a"]), tuple(e["b"])} <= held for held in ports)
         ]
     if any(o.get("discharge") or o.get("equipped") for o in objects):

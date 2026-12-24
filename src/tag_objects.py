@@ -613,7 +613,7 @@ def analyse(raw):
         if i in owner or len(g["ports"]) != 2 or max(dimensions(g["bbox"])) > 6 * h:
             continue
         a, b = (tuple(p["point"]) for p in g["ports"])
-        edges.append(dict(id=g["paths"][0], a=a, b=b, flow=False, bridge=True))
+        edges.append(dict(id=g["paths"][0], a=a, b=b, flow=False, standIn=True))
         anonymous.append(dict(bbox=g["bbox"], paths=g["paths"], subpaths=g["subpaths"]))
 
     for o in objects:
