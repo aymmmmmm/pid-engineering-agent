@@ -196,7 +196,8 @@ def run(s, g, log, support=None):
 
 def standalone_ports(s, g, log):
     """对无路线的脚本主体穷举实接直管。仅在唯一可试装且原笔归属不变时保留。"""
-    from ink_route import standalone, body, outline, pt, hits
+    from ink_route import standalone, body, outline
+    from port_contact import nozzle_contacts
     from sheet import number
 
     m = ink(s)
@@ -219,10 +220,8 @@ def standalone_ports(s, g, log):
         box = shape["bbox"]
         valid = {}
         for j, (i, t, x, y) in m.axes.items():
-            if j in pens or not any(
-                abs(u - a) < m.tol
-                and any(hits(pt(i, a, t), m.v[z], m.tol) for z in pens)
-                for a, u in [(box[i], y), (box[i + 2], x)]
+            if j in pens or not nozzle_contacts(
+                [m.v[z] for z in pens], box, (i, t, x, y), m.tol
             ):
                 continue
             try:

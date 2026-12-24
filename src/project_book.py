@@ -50,6 +50,21 @@ def attach(root, pdf, page, book=None, sheet=None, prior=None):
         memory = read(prior)
         require(book and memory["book"] == conf["book"], "不能跨图册导入项目知识")
         check_memory(memory, conf)
+        # 来源标记必须存在且唯一。目标会话写出的 knowledge.json 已改用
+        # learnedWithout 或 validatedOn，须经 transfer.promote 才能再次导入。
+        require(
+            sum(k in memory for k in ("heldOut", "validation")) == 1
+            and not {"learnedWithout", "validatedOn"} & set(memory),
+            "项目知识缺少隔离来源。只接受排除目标页的预学习结果或 transfer.promote 的输出",
+        )
+        require(
+            all(
+                e["page"] != target and e.get("target") != target
+                for row in memory["history"]
+                for e in row["evidence"]
+            ),
+            "项目知识引用了当前目标页，不能作为该页的先验",
+        )
         if "validation" in memory:
             from transfer import mask
 

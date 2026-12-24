@@ -7,10 +7,13 @@ from ink_view import ink, diagonal
 from outline_objects import entity
 from runtime import center, dimensions, union, vertices, contains
 from part_graph import hits
+from port_contact import hairline, nozzle_contacts
+from tags import compact_tag, normalize_tag
 
 
 def compact(value):
-    return re.sub("[^A-Z0-9]", "", value.upper())
+    """比较用键。各类破折号与 ASCII 短横线等价，非字符串报 ValueError。"""
+    return compact_tag(value)
 
 
 def labels(m, box):
@@ -49,7 +52,9 @@ def pump_labels(m, b):
     opts = {}
     for q in labels(m, b):
         code = compact(q["text"])
-        if re.fullmatch(r"(?:[A-Z]{0,3}P|PMP|PU|[A-Z]*PUMP)\d{1,6}[A-Z]?", code):
+        if re.fullmatch(
+            r"(?:[A-Z]{0,3}P|PMP|PU|PP[A-Z]?|[A-Z]*PUMP)\d{1,6}[A-Z]?", code
+        ):
             opts.setdefault(code, q)
     return {
         k: v for k, v in opts.items() if not any(t != k and t.endswith(k) for t in opts)
@@ -82,7 +87,7 @@ def body(m, k, kind, tag=""):
             f"{k} 附近未核实该泵号，实见 {[q['text'] for q in choices.values()]}",
         )
         q = choices[key]
-        obj.update(tag=q["text"], name=q["text"])
+        obj.update(tag=normalize_tag(q["text"]), name=q["text"])
         if q.get("source") == "PDF text":
             obj["words"] = [q["id"]]
         else:
@@ -328,10 +333,20 @@ def assemble(s, spec):
         if not index:
             box = start["bbox"]
             x = box[i + 2 if sign > 0 else i]
-            require(
-                any(hits(pt(i, x, t), m.v[j], m.tol) for j in outline(m, start)),
-                f"泵 {ids[0]} 与首条管笔 {refs[0]} 不实接",
-            )
+            pens = outline(m, start)
+            if not any(hits(pt(i, x, t), m.v[j], m.tol) for j in pens):
+                # 切向或偏心出口不在外框中线上，按首笔真实端点核对。
+                found = nozzle_contacts(
+                    [m.v[j] for j in pens], box, m.axes[refs[0]], m.tol
+                )
+                require(
+                    len(found) == 1
+                    and refs[0] not in pens
+                    and (b - found[0][i]) * sign > m.tol,
+                    f"泵 {ids[0]} 与首条管笔 {refs[0]} 不实接",
+                )
+                x = found[0][i]
+                a = x
         if index == len(legs) - 1:
             b = end["bbox"][i if sign > 0 else i + 2]
             require(abs(center(end["bbox"])[1 - i] - t) < m.tol, "末段与出口中心错列")
@@ -428,22 +443,36 @@ def standalone(s, g, op, seen):
     require(k in seen and j in seen and j in m.axes, "先查看泵壳和泵口外接直笔")
     obj = body(m, k, "pump", op["tag"])
     b = obj["bbox"]
-    i, t, x, y = m.axes[j]
-    require(j not in outline(m, obj), "不能用泵内部件充当出口")
-    options = []
-    for a, u in ((b[i], y), (b[i + 2], x)):
-        p = pt(i, a, t)
-        if abs(u - a) < m.tol and any(hits(p, m.v[z], m.tol) for z in outline(m, obj)):
-            options.append(list(p))
+    pens = outline(m, obj)
+    require(j not in pens, "不能用泵内部件充当出口")
+    options = nozzle_contacts([m.v[z] for z in pens], b, m.axes[j], m.tol)
     require(len(options) == 1, "所选直笔与泵壳未在单一管口实接")
-    obj.update(sketch=True, independentOutlet=True)
-    obj["ports"].append(
-        dict(source=s.paths[j]["id"], point=options[0], direction="out")
+    thin = hairline(s.paths, m.axes, j)
+    require(
+        not thin,
+        f"直笔 {j} 线宽 {thin[0] if thin else 0:g} 明显细于本页主线宽 "
+        f"{thin[1] if thin else 0:g}，核对是否电气或仪表引线",
     )
+    # 只核实了几何接触。流向沿用泵口外接直笔为出口的既有约定，另行标注证据等级。
+    obj.update(sketch=True, independentOutlet=True, directionBasis="contactOnly")
+    used = [s.paths[j]["id"]]
+    # 管口字典保持原有三个键，后续路线试装按整项相等接管这个泵口。
+    obj["ports"].append(dict(source=used[0], point=options[0], direction="out"))
     for old in g["objects"]:
         require(
-            not set(old["paths"]) & set(obj["paths"] + [s.paths[j]["id"]])
-            and old["tag"] != obj["tag"],
+            not set(old["paths"]) & set(obj["paths"] + used)
+            and not (old["tag"] and compact(old["tag"]) == compact(obj["tag"]))
+            and not any(port.get("source") in used for port in old.get("ports", [])),
             "原笔或位号已占用",
         )
+    linked = {
+        ref
+        for key in ("links", "auxiliaryLinks", "instrumentLinks")
+        for link in g.get(key, [])
+        for ref in link.get("paths", [])
+    }
+    require(
+        not linked.intersection(obj["paths"]),
+        "泵壳原笔已用于连接",
+    )
     return rebuild_all(s, g["objects"] + [obj])

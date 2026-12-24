@@ -9,6 +9,8 @@ from outline_objects import entity, vote
 from runtime import center, contains, dimensions, union, distance_to_segment
 from sheet import number
 from sheet_regions import excluded
+from port_contact import along_edge, departs
+from tags import normalize_tag
 
 TAG = r"(?:\d{1,4}[- ]?)?[A-Z]{1,6}[- ]?\d{2,6}[A-Z]?"
 NON_PROCESS = (
@@ -69,7 +71,7 @@ def inside(pt, vs):
 def labels(s):
     words = list(s.words.values())
     for q in words:
-        text = q["text"].strip().upper()
+        text = normalize_tag(q["text"])
         if re.fullmatch(TAG, text):
             yield text, q["bbox"], [q["id"]]
         elif re.fullmatch(r"[A-Z]{1,5}", text):
@@ -90,14 +92,14 @@ def labels(s):
                     [q["id"], v["id"]],
                 )
     for q in s.raw["adaptive"].get("labelRuns", []):
-        text = vote(q)
+        text = normalize_tag(vote(q))
         if re.fullmatch(TAG, text):
             yield text, q["bbox"], []
 
 
 def category(tag):
-    code = re.sub("[^A-Z]", "", re.sub(r"\d+[A-Z]?$", "", tag))
-    if re.fullmatch("P|PMP|PU|[A-Z]{1,3}P", code):
+    code = re.sub("[^A-Z]", "", re.sub(r"\d+[A-Z]?$", "", normalize_tag(tag)))
+    if re.fullmatch("P|PMP|PU|PP[A-Z]?|[A-Z]{1,3}P", code):
         return "pump"
     if code in ("T", "TK", "TNK", "V", "RES"):
         return "tank"
@@ -166,12 +168,18 @@ class Geometry:
                     x + (z - x) * min(1, 4 * self.eps / dist(a, b))
                     for x, z in zip(a, b)
                 )
-                if (
-                    (shell is not None and inside(sample, shell))
-                    or (k in self.closed and inside(sample, v))
-                    or hits(sample, v, self.eps)
+                if (shell is not None and inside(sample, shell)) or (
+                    k in self.closed and inside(sample, v)
                 ):
                     continue
+                if hits(sample, v, self.eps):
+                    # 切线在起步处仍贴着弧线。沿直边重描的不算，
+                    # 其余按整笔是否离壳判断，壳内、穿壳和回接的仍排除。
+                    outlines = [v] if shell is None else [v, shell]
+                    if along_edge(sample, b, outlines, self.eps) or not departs(
+                        a, b, outlines, self.eps, box
+                    ):
+                        continue
                 yield line, a
 
     def aligned(self, box):

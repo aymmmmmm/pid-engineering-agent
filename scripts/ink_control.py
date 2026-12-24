@@ -2,11 +2,13 @@
 
 from itertools import product
 from ink_route import body, pump_labels, inline, outlet, apply, pt, standalone
+from ink_route import outline
+from port_contact import nozzle_contacts
 from ink_view import ink, section
 from runtime import center, dimensions
 
 
-def anchors(m, b, first):
+def anchors(m, b, first, pens=()):
     for k, (i, t, x, y) in m.axes.items():
         if not first and i:
             continue
@@ -15,6 +17,13 @@ def anchors(m, b, first):
         if not first and abs(center(b)[1 - i] - t) > m.tol:
             continue
         if min(abs(x - b[i + 2]), abs(y - b[i])) <= m.tol:
+            yield k
+        elif (
+            pens
+            and k not in pens
+            and nozzle_contacts([m.v[z] for z in pens], b, m.axes[k], m.tol)
+        ):
+            # 与模型工具共用的端点判定，覆盖切向和偏心出口。
             yield k
 
 
@@ -94,7 +103,8 @@ def run(s, g, log):
         tries = 0
         for out, end in ends:
             for first, last in product(
-                anchors(m, root["bbox"], True), anchors(m, end["bbox"], False)
+                anchors(m, root["bbox"], True, outline(m, root)),
+                anchors(m, end["bbox"], False),
             ):
                 for axes in paths(m, first, last):
                     tries += 1

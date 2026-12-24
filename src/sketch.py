@@ -6,6 +6,7 @@ from commit_raw import require
 from runtime import center, dimensions, union, contains
 from ink_view import ink, within
 from ink_route import compact, labels
+from tags import normalize_tag
 from part_graph import hits
 from outline_objects import entity
 from field_survey import montage
@@ -195,7 +196,10 @@ def ported_outline(m, ids, b):
     ):
         return False
     if not any(
-        re.fullmatch(r"(?i)(?:[A-Z]{0,2}P|P[A-Z]{0,3})[-— ]?\d{2,}[A-Z]?", q["text"])
+        re.fullmatch(
+            r"(?i)(?:[A-Z]{0,2}P|P[A-Z]{0,3})[-— ]?\d{2,}[A-Z]?",
+            normalize_tag(q["text"]),
+        )
         for q in matches(m, b)
     ):
         return False
@@ -242,7 +246,8 @@ def make(m, op):
 
         edges = starts(network(m), ids, b)
         if not edges and not any(
-            re.match(r"(?i)^P(?:UMP|MP)?[- #.0-9]", q["text"]) for q in matches(m, b)
+            re.match(r"(?i)^P(?:UMP|MP)?[- #.0-9]", normalize_tag(q["text"]))
+            for q in matches(m, b)
         ):
             raise ValueError(
                 "未找到接触外壳的管口或泵号，先用 type=symbol 暂存并检查原笔"
@@ -281,7 +286,8 @@ def make(m, op):
                     < dist(center(q["bbox"]), center(box)),
                     "相邻同形轮廓更接近或等距，先核实文字归属",
                 )
-        obj.update(tag=q["text"], name=q["text"])
+        # 位号统一写法后保存，图面原文留在 name 和证据里。
+        obj.update(tag=normalize_tag(q["text"]), name=q["text"])
         if q.get("source") == "PDF text":
             obj["words"] = [q["id"]]
         else:

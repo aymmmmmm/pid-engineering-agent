@@ -31,7 +31,7 @@ class TestBook(TestCase):
         self.step = dict(
             tool="plate",
             args=dict(rect=[0, 0, 100, 100]),
-            result=dict(page=1),
+            result=dict(page=1, legendText=True),
             image="a",
         )
         self.row = dict(name="泵", rule="原图中的外框", state="图例", steps=[1])
@@ -61,8 +61,9 @@ class TestBook(TestCase):
         other.mkdir()
         with self.assertRaises(ValueError):
             attach(other, self.one, 1, self.one, 1, self.root / "knowledge.json")
-        attach(other, self.book, 1, self.book, 1, self.root / "knowledge.json")
-        self.assertEqual(Book(other).recall(), a.recall())
+        # 目标会话直接写出的知识没有隔离来源标记，换目标页也不能导入。
+        with self.assertRaises(ValueError):
+            attach(other, self.book, 1, self.book, 1, self.root / "knowledge.json")
 
     def test_revision(self):
         attach(self.root, self.one, 1, self.book, 2)

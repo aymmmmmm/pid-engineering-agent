@@ -40,13 +40,18 @@ def fitting(m, a, b, pens):
     i = axis(a, b)
 
     def width(pt):
-        return max(
+        faces = [
             dist(*v)
             for j in pens
             if len(v := m.ink[j]) == 2
             and abs(v[0][i] - v[1][i]) < m.eps
             and hits(pt, v, m.eps)
+        ]
+        require(
+            faces,
+            f"{[round(x, 1) for x in pt]} 处没有与管线垂直的端面笔，核对中间件选笔",
         )
+        return max(faces)
 
     left, right = width(a), width(b)
     return (

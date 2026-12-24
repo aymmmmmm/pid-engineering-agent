@@ -95,7 +95,7 @@ def validate_rule(rule, state, refs, viewed):
         )
     if state == "图例":
         require(
-            any(p.get("legendText", True) for p in originals),
+            any(p.get("legendText") for p in originals),
             "未找到图例定义文字。请核对图例局部，无可提取原文时先标推断。",
         )
 
