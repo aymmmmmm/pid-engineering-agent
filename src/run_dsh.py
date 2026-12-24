@@ -20,6 +20,8 @@ SKILL = HERE.parent / "skills/pid-review/SKILL.md"
 def start_session(out, s, g, goal, budget, timeout, stepwise=False):
     out = out.resolve()
     source = {k: s.raw[k] for k in ("sha256", "page", "width", "height")}
+    if s.raw.get("tagged"):
+        source["recogniser"] = "tag"
     save(out / "start.json", dict(g, source=source))
     w = Workspace(out)
     w.export()

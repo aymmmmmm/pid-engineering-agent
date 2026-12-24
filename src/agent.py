@@ -139,6 +139,19 @@ def prepare_page(
             raise ValueError("工程图来源与PDF不符")
     else:
         g = Drawing(raw, extended=any(w["text"] == "M" for w in s.words.values())).full
+    if not (adaptive or topology or empty) and (
+        not g["objects"] or g.get("source", {}).get("recogniser") == "tag"
+    ):
+        # 本项目的符号画法都认不出时，从位号文字出发还原，管段随原笔保存供会话重算。
+        from tag_objects import build
+
+        tagged = build(raw)
+        if tagged:
+            raw["tagged"] = dict(lines=tagged.pop("lines"))
+            save(root / "raw-paths.json", raw)
+            s = Page(raw)
+            if not start:
+                g = tagged
     source_ids = {p["id"] for p in s.paths.values()}
     for obj in g["objects"]:
         if any(key not in source_ids for key in obj["paths"]):
