@@ -34,6 +34,16 @@ def convert(
     )
     drawing = Drawing(raw, extended)
     graph = drawing.full
+    scale = None
+    if not graph["objects"] and not (with_program or adaptive):
+        # 原比例没有任何对象时，按本页线宽换算比例重试。每个候选只换比例，不改判据。
+        from page_scale import factors, restore, scaled
+
+        for k in factors(raw):
+            trial = Drawing(scaled(raw, k), extended).full
+            if trial["objects"]:
+                graph, scale = restore(trial, k), k
+                break
     if with_program or adaptive:
         from drawing_tools import Page
         from program_review import prepare
@@ -47,6 +57,8 @@ def convert(
         key: raw[key]
         for key in ("source", "page", "sha256", "width", "height", "units", "origin")
     }
+    if scale:
+        graph["source"]["scale"] = round(scale, 4)
     graph["profile"] = "actuator" if extended else "standard"
     graph["review"] = "待核" if raw["paths"] else "扫描页缺少矢量原笔，无法还原"
     (directory / "graph.json").write_text(
