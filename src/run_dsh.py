@@ -10,7 +10,7 @@ from pathlib import Path
 from agent import prepare_page
 from dsh_transport import MODEL, Gateway
 from formal_review import PROTOCOL
-from pid_mcp import TOOLS, Workspace
+from pid_mcp import TOOLS, Workspace, page_tools
 from vision import digest, read, save
 
 HERE = Path(__file__).resolve().parent
@@ -92,6 +92,8 @@ def run(out, goal, url, budget, timeout, stepwise=False):
         model=MODEL,
         skill=SKILL.parent.name,
         skillSha256=digest(skill.encode()),
+        # 登记后离线回放才按修正后的拒绝文字、草稿和测量状态核对。
+        runtimeFixes=1,
         goal=goal,
         budget=budget,
     )
@@ -147,6 +149,9 @@ def run(out, goal, url, budget, timeout, stepwise=False):
         elif log["project"].get("readOnly"):
             available = available - {"learn"}
             prompt += "已提供只读项目知识，不能改写。请先核对适用范围。"
+    if "heldOut" not in log.get("project", {}):
+        # 本页提取方式不支持的工具只会被拒，不提供给模型。
+        available = page_tools(read(out / "raw-paths.json"), available)
     log.update(stepwise=stepwise, availableTools=sorted(available))
     gw = Gateway(out, url, available, budget, timeout)
     try:

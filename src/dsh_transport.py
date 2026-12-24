@@ -7,6 +7,8 @@ import json
 import secrets
 import threading
 import time
+import urllib.error
+from http.client import HTTPException
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -14,6 +16,16 @@ from urllib.parse import urlsplit
 from vision import NoRedirect, read, save
 
 MODEL = "dsv41"
+ATTEMPTS = 3
+
+
+class Unusable(ValueError):
+    """模型有答复但本轮无法执行，可带纠正提示重发。"""
+
+
+class Transient(Unusable):
+    """服务端或网络的暂时故障，原样重发。"""
+
 
 
 def content(blocks):
@@ -127,7 +139,7 @@ def events(reply, model):
     if reply["model"] != model:
         raise ValueError("模型不符")
     if choice["finish_reason"] == "length":
-        raise ValueError("模型输出达到长度上限，本轮未执行工具")
+        raise Unusable("模型输出达到长度上限，本轮未执行工具")
     msg = choice["message"]
     usage = reply.get("usage") or {}
     start = dict(
@@ -156,8 +168,12 @@ def events(reply, model):
     for c in calls:
         f = c["function"]
         args = f["arguments"]
-        if not isinstance(json.loads(args), dict):
-            raise ValueError("工具参数必须为对象")
+        try:
+            parsed = json.loads(args)
+        except (TypeError, ValueError) as exc:
+            raise Unusable("工具参数不是合法 JSON") from exc
+        if not isinstance(parsed, dict):
+            raise Unusable("工具参数必须为对象")
         yield (
             "content_block_start",
             dict(
@@ -235,13 +251,22 @@ def repeated_call(history):
         return None
 
     # 翻页时参数不同，连续读完整个密集分区仍可能挤掉修改与验收所需的上下文。
+    def window(row):
+        rect = row["args"].get("rect")
+        return (
+            row["args"].get("zone"),
+            tuple(rect) if isinstance(rect, list) else None,
+        )
+
+    # 没有 zone 的工具按 rect 判断是否同一窗口，查看不同位置不算重复翻页。
     if (
         name in ("survey", "field_scan", "zoom", "ink_view", "gallery")
         and len(history) >= 3
+        and window(last) != (None, None)
         and all(
             row["tool"] == name
             and row["version"] == last["version"]
-            and row["args"].get("zone") == last["args"].get("zone")
+            and window(row) == window(last)
             for row in history[-3:]
         )
     ):
@@ -271,15 +296,45 @@ class Gateway:
         self.budget = budget
         self.deadline = time.monotonic() + seconds
         self.log = []
+        self.retries = []
+        self.pause = 2.0
         self.error = None
         self.lock = threading.Lock()
 
+    def closing(self):
+        """提交已保存后的收尾答复在本机生成，不占请求次数，也不受上限影响。"""
+        reply = dict(
+            model=MODEL,
+            choices=[
+                dict(
+                    finish_reason="stop",
+                    message=dict(
+                        role="assistant",
+                        content="工程图提交已保存，未核实内容按提交记录保留待核。",
+                    ),
+                )
+            ],
+        )
+        return list(events(reply, MODEL))
+
+    def ask(self, raw, timeout):
+        req = urllib.request.Request(
+            self.url, data=raw, headers={"Content-Type": "application/json"}
+        )
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), NoRedirect()
+        )
+        with opener.open(req, timeout=timeout) as r:
+            return json.load(r)
+
     def forward(self, body):
+        if (self.root / "submitted.json").exists():
+            return self.closing()
         left = self.budget - len(self.log)
         timeout = self.deadline - time.monotonic()
         if left <= 0 or timeout <= 0:
             raise RuntimeError("模型请求次数或用时已达上限")
-        tools = set() if (self.root / "submitted.json").exists() else self.tools.copy()
+        tools = self.tools.copy()
         state = self.root / "state.json"
         history = read(self.root / "history.json") if state.exists() else []
         reading = "mcp__pid__seal" in self.tools
@@ -290,6 +345,9 @@ class Gateway:
             trace = check["traceRequired"]
             measure = check["measureRequired"]
             reserve = len(zones) + int(trace) + int(measure) + int(pending) + 2
+            if pending:
+                # 保留草稿会使全部分区、追踪和测量失效，按最坏情况预留，保证还能提交。
+                reserve = 4 + 1 + int("measureRequired" in check) + 1 + 2
             repeated = repeated_call(history)
             if repeated and left > reserve + 2:
                 tools = tools - {repeated}
@@ -623,25 +681,59 @@ class Gateway:
             payload["messages"][-1]["content"] += learning_notes(
                 history, read(self.root / "book.json")
             )
-        raw = json.dumps(payload, ensure_ascii=False).encode()
-        entry = dict(
-            step=len(self.log), image=image, request=hashlib.sha256(raw).hexdigest()
-        )
+        step = len(self.log)
+        for attempt in range(1, ATTEMPTS + 1):
+            timeout = self.deadline - time.monotonic()
+            if timeout <= 0:
+                raise RuntimeError("模型请求次数或用时已达上限")
+            raw = json.dumps(payload, ensure_ascii=False).encode()
+            try:
+                try:
+                    reply = self.ask(raw, timeout)
+                except urllib.error.HTTPError as exc:
+                    # 4xx 多为请求本身有误，重发无益。
+                    if exc.code < 500 and exc.code not in (408, 429):
+                        raise
+                    raise Transient(f"模型服务暂时不可用 HTTP {exc.code}") from exc
+                except (OSError, HTTPException, json.JSONDecodeError) as exc:
+                    # URLError、超时与连接中断都属 OSError。
+                    raise Transient(
+                        f"模型服务连接失败 {type(exc).__name__}"
+                    ) from exc
+                chunks = list(events(reply, MODEL))
+                calls = reply["choices"][0]["message"].get("tool_calls") or []
+                names = [c["function"]["name"] for c in calls]
+                if not set(names) <= tools or len(names) > 1:
+                    raise Unusable("模型返回未授权工具或并发调用")
+                if tools and not names and attempt < ATTEMPTS:
+                    raise Unusable("尚未提交，本轮没有调用工具")
+                break
+            except Unusable as exc:
+                self.retries.append(
+                    dict(step=step, attempt=attempt, reason=str(exc)[:160])
+                )
+                save(self.root / "retries.json", self.retries)
+                if attempt == ATTEMPTS:
+                    raise
+                # 服务端或网络故障原样重发，答复不可用时附纠正说明。
+                transient = isinstance(exc, Transient)
+                if transient:
+                    wait = min(self.pause * attempt, self.deadline - time.monotonic())
+                    time.sleep(max(0, wait))
+                else:
+                    note = (
+                        f" 上次答复未执行：{exc}。只调用一个已提供的工具，"
+                        "参数用合法 JSON 对象，why 不超过 40 字，不写其他文字。"
+                    )
+                    last = payload["messages"][-1]
+                    if isinstance(last.get("content"), str) and not last[
+                        "content"
+                    ].endswith(note):
+                        last["content"] += note
+        # 只有得到可执行答复的请求才计入次数和记录。
+        entry = dict(step=step, image=image, request=hashlib.sha256(raw).hexdigest())
         self.log.append(entry)
-        req = urllib.request.Request(
-            self.url, data=raw, headers={"Content-Type": "application/json"}
-        )
-        opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), NoRedirect()
-        )
-        with opener.open(req, timeout=timeout) as r:
-            reply = json.load(r)
-        save(self.root / f"reply-{entry['step']:02}.json", reply)
-        chunks = list(events(reply, MODEL))
-        calls = reply["choices"][0]["message"].get("tool_calls") or []
-        names = [c["function"]["name"] for c in calls]
-        if not set(names) <= tools or len(names) > 1:
-            raise ValueError("模型返回未授权工具或并发调用")
+        save(self.root / f"reply-{step:02}.json", reply)
         entry.update(tools=names, model=reply["model"], usage=reply.get("usage"))
         save(self.root / "requests.json", self.log)
         print(entry["step"], names, "image" if image else "text", flush=True)

@@ -79,6 +79,7 @@ def verify(root):
             work,
             strict=status.get("reviewProtocol") == PROTOCOL,
             show_delta=status.get("portEvidence", False),
+            legacy=not status.get("runtimeFixes"),
         )
         if session.s.raw.get("independentStart"):
             require(

@@ -31,6 +31,29 @@ from raw_page import by_id
 from runtime import union
 from vision import digest, read, save
 
+# 只有启用自适应提取的页面才有这些工具所需的原笔索引。
+ADAPTIVE_TOOLS = {
+    "gallery",
+    "dissect",
+    "mouths",
+    "advance",
+    "navigate",
+    "explore",
+    "ink_sight",
+    "backtrace",
+    "part_map",
+}
+# 这些工具另需拓扑提取时保存的管线与轮廓。
+TOPOLOGY_TOOLS = {
+    "field_scan",
+    "walk_line",
+    "ink_view",
+    "line_map",
+    "process_walk",
+    "take_branch",
+    "inspect_route",
+}
+
 TOOLS = {
     "inspect_route",
     "gallery",
@@ -71,6 +94,30 @@ TOOLS = {
 }
 
 
+def page_tools(raw, names):
+    """按页面提取方式去掉必然被拒的工具，避免模型白耗请求。"""
+    adaptive = raw.get("adaptive")
+    if not isinstance(adaptive, dict):
+        return set(names) - ADAPTIVE_TOOLS - TOPOLOGY_TOOLS
+    if not adaptive.get("fieldSurvey"):
+        return set(names) - TOPOLOGY_TOOLS
+    return set(names)
+
+
+def explain(exc):
+    """把内部异常改写成模型能据以纠正的拒绝原因。"""
+    if isinstance(exc, KeyError):
+        key = exc.args[0] if exc.args else ""
+        if key == "adaptive":
+            return "本页未启用自适应提取，此工具不可用。请改用 overview、survey、zoom 或 read_area"
+        return f"缺少参数或编号不存在：{key}"
+    if isinstance(exc, (ValueError,)):
+        return str(exc)
+    if isinstance(exc, (TypeError, IndexError)):
+        return f"参数类型或数量不符：{exc}"
+    return f"工具内部错误，本次未执行（{type(exc).__name__}: {str(exc)[:120]}）。请换一种做法"
+
+
 def image_tokens(request):
     details = (request.get("usage") or {}).get("prompt_tokens_details") or {}
     return (details.get("multimodal_tokens") or {}).get("image", 0)
@@ -98,8 +145,15 @@ def prepare_view(png):
 
 
 class Workspace:
-    def __init__(self, root, *, strict=True, show_delta=True):
+    def __init__(self, root, *, strict=True, show_delta=True, legacy=None):
         from project_book import Book
+
+        # 旧会话须按当时的拒绝文字和状态回放。运行目录已有 dsh.json 且未登记
+        # runtimeFixes 时视为旧会话，实跑期间该文件尚未生成。
+        if legacy is None:
+            log = root / "dsh.json"
+            legacy = log.exists() and not read(log).get("runtimeFixes")
+        self.legacy = bool(legacy)
 
         self.book = Book(root) if (root / "book.json").exists() else None
         self.show_delta = show_delta
@@ -149,7 +203,15 @@ class Workspace:
         corrections = {}
         repair = self.s.raw.get("adaptive", {}).get("ownership")
         for index, op in enumerate(ops):
+            if not self.legacy:
+                key = None
             try:
+                if not self.legacy:
+                    require(isinstance(op, dict), "每项操作须为对象")
+                    require(
+                        isinstance(op.get("kind"), str) and op["kind"],
+                        "缺少 kind",
+                    )
                 if self.book and isinstance(op, dict):
                     from project_learning import bindings
 
@@ -293,7 +355,7 @@ class Workspace:
                     stage = rebuild_all(self.s, candidate["objects"])
                 results.append("试装")
             except (ValueError, KeyError, TypeError, IndexError) as e:
-                results.append("拒绝 " + str(e))
+                results.append("拒绝 " + (str(e) if self.legacy else explain(e)))
                 if isinstance(op, dict) and op.get("kind") in (
                     "equip",
                     "ink",
@@ -377,7 +439,7 @@ class Workspace:
                     from ownership import feedback
                     from part_graph import geometry
 
-                    if op["kind"] == "build":
+                    if op["kind"] == "build" and (self.legacy or key is not None):
                         self.failed_builds.add(key)
                     corrections[str(index)] = feedback(
                         geometry(self.s), op, occupied(stage), self.seen
@@ -436,7 +498,12 @@ class Workspace:
                     ]
                 }
                 if any(
-                    op["kind"] in ("create", "build", "identify", "symbol", "journey")
+                    (
+                        op["kind"]
+                        if self.legacy
+                        else isinstance(op, dict) and op.get("kind")
+                    )
+                    in ("create", "build", "identify", "symbol", "journey")
                     for op in ops
                 )
                 else {}
@@ -780,6 +847,12 @@ class Workspace:
             return dict(**values, choices=self.choices, contacts=contacts), None
         if name == "try_measured":
             ids = args["ids"]
+            if not self.legacy:
+                # 保留或放弃草稿后编号即作废，state 的 measureRequired 不反映这一点。
+                require(
+                    self.choices,
+                    "当前没有可用的测量编号，保留或放弃草稿后编号即作废。请先 measure 再选编号",
+                )
             require(
                 ids
                 and len(ids) == len(set(ids))
@@ -854,7 +927,10 @@ class Workspace:
                 )
             return result, None
         if name == "submit":
-            require(not self.proposed or args["verdict"] != "通过", "尚有自报未决项")
+            require(
+                not self.open_proposals() or args["verdict"] != "通过",
+                "尚有自报未决项",
+            )
             if self.strict:
                 require(not self.missing(), "仍有分区未复核")
                 require(
@@ -874,6 +950,13 @@ class Workspace:
             return d.decide(dict(tool="submit", **args)), None
         raise ValueError("无此工程工具")
 
+    def open_proposals(self):
+        """自报缺失项的原笔全部归入正式对象后视为已处理，撤销后重新待核。"""
+        if self.legacy:
+            return self.proposed
+        used = {self.s.paths[i]["id"] for i in occupied(self.d.g) if i in self.s.paths}
+        return [v for v in self.proposed if not set(v["paths"]) <= used]
+
     def delivered(self):
         f = self.root / "requests.json"
         if not f.exists():
@@ -890,10 +973,27 @@ class Workspace:
 
     def call(self, name, args):
         before = snapshot(self.d.current)
+        had_draft = self.d.draft is not None
         try:
             result, picture = self.action(name, args)
         except (ValueError, KeyError, TypeError, IndexError) as exc:
-            result, picture = dict(rejected=str(exc)), None
+            result, picture = (
+                dict(rejected=str(exc) if self.legacy else explain(exc)),
+                None,
+            )
+        except Exception as exc:
+            # 任何意外错误都记为一次被拒操作，保证历史与模型请求逐条对应。
+            result, picture = dict(rejected=explain(exc)), None
+        if (
+            not self.legacy
+            and isinstance(result, dict)
+            and "rejected" in result
+            and not had_draft
+            and self.d.draft is not None
+        ):
+            # 被拒的调用不能留下模型没看到图的草稿。
+            self.d.draft = None
+            self.trial_image = None
         if (
             self.book
             and name == "submit"
@@ -992,7 +1092,7 @@ class Workspace:
                 delivery=paths(g),
                 version=d.version,
                 pendingDraft=bool(d.draft),
-                proposed=self.proposed,
+                proposed=self.open_proposals(),
                 views=self.views,
                 missing=self.missing(),
             ),
