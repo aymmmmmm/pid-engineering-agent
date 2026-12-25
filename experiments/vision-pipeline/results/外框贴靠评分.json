@@ -1,0 +1,434 @@
+{
+ "ext-vision-1|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 5,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 0.8,
+  "f1": 0.4
+ },
+ "ext-vision-1|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 95,
+  "matched": 51,
+  "recall": 0.477,
+  "precision": 0.537,
+  "f1": 0.505
+ },
+ "ext-vision-1|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "ext-vision-1|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "ext-vision-1|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "ext-vision-1|jea-99": {
+  "truth": 41,
+  "predicted": 47,
+  "matched": 35,
+  "recall": 0.854,
+  "precision": 0.745,
+  "f1": 0.795
+ },
+ "ext-vision-1|jea-100": {
+  "truth": 53,
+  "predicted": 51,
+  "matched": 49,
+  "recall": 0.925,
+  "precision": 0.961,
+  "f1": 0.942
+ },
+ "ext-vision-1|clackamas-64": {
+  "truth": 47,
+  "predicted": 2,
+  "matched": 2,
+  "recall": 0.043,
+  "precision": 1.0,
+  "f1": 0.082
+ },
+ "ext-vision-1|winnipeg-1": {
+  "truth": 32,
+  "predicted": 22,
+  "matched": 22,
+  "recall": 0.688,
+  "precision": 1.0,
+  "f1": 0.815
+ },
+ "snap-vision-1|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 5,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 0.8,
+  "f1": 0.4
+ },
+ "snap-vision-1|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 88,
+  "matched": 55,
+  "recall": 0.514,
+  "precision": 0.625,
+  "f1": 0.564
+ },
+ "snap-vision-1|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "snap-vision-1|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "snap-vision-1|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "snap-vision-1|jea-99": {
+  "truth": 41,
+  "predicted": 47,
+  "matched": 35,
+  "recall": 0.854,
+  "precision": 0.745,
+  "f1": 0.795
+ },
+ "snap-vision-1|jea-100": {
+  "truth": 53,
+  "predicted": 52,
+  "matched": 50,
+  "recall": 0.943,
+  "precision": 0.962,
+  "f1": 0.952
+ },
+ "snap-vision-1|clackamas-64": {
+  "truth": 47,
+  "predicted": 3,
+  "matched": 3,
+  "recall": 0.064,
+  "precision": 1.0,
+  "f1": 0.12
+ },
+ "snap-vision-1|winnipeg-1": {
+  "truth": 32,
+  "predicted": 22,
+  "matched": 22,
+  "recall": 0.688,
+  "precision": 1.0,
+  "f1": 0.815
+ },
+ "ext-vision-2|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "ext-vision-2|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 93,
+  "matched": 67,
+  "recall": 0.626,
+  "precision": 0.72,
+  "f1": 0.67
+ },
+ "ext-vision-2|houston-129": {
+  "truth": 12,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.5,
+  "precision": 1.0,
+  "f1": 0.667
+ },
+ "ext-vision-2|houston-130": {
+  "truth": 10,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.6,
+  "precision": 1.0,
+  "f1": 0.75
+ },
+ "ext-vision-2|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "ext-vision-2|jea-99": {
+  "truth": 41,
+  "predicted": 42,
+  "matched": 38,
+  "recall": 0.927,
+  "precision": 0.905,
+  "f1": 0.916
+ },
+ "ext-vision-2|jea-100": {
+  "truth": 53,
+  "predicted": 49,
+  "matched": 48,
+  "recall": 0.906,
+  "precision": 0.98,
+  "f1": 0.941
+ },
+ "ext-vision-2|clackamas-64": {
+  "truth": 47,
+  "predicted": 2,
+  "matched": 2,
+  "recall": 0.043,
+  "precision": 1.0,
+  "f1": 0.082
+ },
+ "ext-vision-2|winnipeg-1": {
+  "truth": 32,
+  "predicted": 21,
+  "matched": 21,
+  "recall": 0.656,
+  "precision": 1.0,
+  "f1": 0.792
+ },
+ "snap-vision-2|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "snap-vision-2|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 96,
+  "matched": 71,
+  "recall": 0.664,
+  "precision": 0.74,
+  "f1": 0.7
+ },
+ "snap-vision-2|houston-129": {
+  "truth": 12,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.5,
+  "precision": 1.0,
+  "f1": 0.667
+ },
+ "snap-vision-2|houston-130": {
+  "truth": 10,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.6,
+  "precision": 1.0,
+  "f1": 0.75
+ },
+ "snap-vision-2|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "snap-vision-2|jea-99": {
+  "truth": 41,
+  "predicted": 42,
+  "matched": 38,
+  "recall": 0.927,
+  "precision": 0.905,
+  "f1": 0.916
+ },
+ "snap-vision-2|jea-100": {
+  "truth": 53,
+  "predicted": 49,
+  "matched": 48,
+  "recall": 0.906,
+  "precision": 0.98,
+  "f1": 0.941
+ },
+ "snap-vision-2|clackamas-64": {
+  "truth": 47,
+  "predicted": 3,
+  "matched": 3,
+  "recall": 0.064,
+  "precision": 1.0,
+  "f1": 0.12
+ },
+ "snap-vision-2|winnipeg-1": {
+  "truth": 32,
+  "predicted": 21,
+  "matched": 21,
+  "recall": 0.656,
+  "precision": 1.0,
+  "f1": 0.792
+ },
+ "ext-vision-3|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "ext-vision-3|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 83,
+  "matched": 73,
+  "recall": 0.682,
+  "precision": 0.88,
+  "f1": 0.768
+ },
+ "ext-vision-3|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "ext-vision-3|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "ext-vision-3|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "ext-vision-3|jea-99": {
+  "truth": 41,
+  "predicted": 44,
+  "matched": 40,
+  "recall": 0.976,
+  "precision": 0.909,
+  "f1": 0.941
+ },
+ "ext-vision-3|jea-100": {
+  "truth": 53,
+  "predicted": 53,
+  "matched": 50,
+  "recall": 0.943,
+  "precision": 0.943,
+  "f1": 0.943
+ },
+ "ext-vision-3|clackamas-64": {
+  "truth": 47,
+  "predicted": 2,
+  "matched": 2,
+  "recall": 0.043,
+  "precision": 1.0,
+  "f1": 0.082
+ },
+ "ext-vision-3|winnipeg-1": {
+  "truth": 32,
+  "predicted": 21,
+  "matched": 21,
+  "recall": 0.656,
+  "precision": 1.0,
+  "f1": 0.792
+ },
+ "snap-vision-3|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "snap-vision-3|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 92,
+  "matched": 77,
+  "recall": 0.72,
+  "precision": 0.837,
+  "f1": 0.774
+ },
+ "snap-vision-3|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "snap-vision-3|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "snap-vision-3|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "snap-vision-3|jea-99": {
+  "truth": 41,
+  "predicted": 44,
+  "matched": 40,
+  "recall": 0.976,
+  "precision": 0.909,
+  "f1": 0.941
+ },
+ "snap-vision-3|jea-100": {
+  "truth": 53,
+  "predicted": 53,
+  "matched": 50,
+  "recall": 0.943,
+  "precision": 0.943,
+  "f1": 0.943
+ },
+ "snap-vision-3|clackamas-64": {
+  "truth": 47,
+  "predicted": 3,
+  "matched": 3,
+  "recall": 0.064,
+  "precision": 1.0,
+  "f1": 0.12
+ },
+ "snap-vision-3|winnipeg-1": {
+  "truth": 32,
+  "predicted": 21,
+  "matched": 21,
+  "recall": 0.656,
+  "precision": 1.0,
+  "f1": 0.792
+ }
+}

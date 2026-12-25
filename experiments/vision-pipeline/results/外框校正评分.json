@@ -1,0 +1,1262 @@
+{
+ "keep-vision-1|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.75,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 30,
+    "matched": 28,
+    "recall": 0.966,
+    "precision": 0.933
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 2,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 0.5
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 5,
+   "matched": 4,
+   "recall": 0.267,
+   "precision": 0.8,
+   "f1": 0.4
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "keep-vision-1|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 39,
+    "matched": 37,
+    "recall": 0.822,
+    "precision": 0.949
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 48,
+    "matched": 46,
+    "recall": 0.836,
+    "precision": 0.958
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 20,
+    "matched": 8,
+    "recall": 0.727,
+    "precision": 0.4
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 86,
+   "matched": 45,
+   "recall": 0.421,
+   "precision": 0.523,
+   "f1": 0.466
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "keep-vision-1|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 7,
+    "matched": 7,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 80,
+    "matched": 80,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 3,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 0.667
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 9,
+   "matched": 9,
+   "recall": 0.75,
+   "precision": 1.0,
+   "f1": 0.857
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "keep-vision-1|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 8,
+    "matched": 5,
+    "recall": 1.0,
+    "precision": 0.625
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 49,
+    "matched": 47,
+    "recall": 1.0,
+    "precision": 0.959
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 10,
+   "matched": 10,
+   "recall": 1.0,
+   "precision": 1.0,
+   "f1": 1.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "keep-vision-1|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 22,
+    "matched": 22,
+    "recall": 0.815,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 7,
+   "matched": 7,
+   "recall": 0.875,
+   "precision": 1.0,
+   "f1": 0.933
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "refine-vision-1|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.75,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 30,
+    "matched": 28,
+    "recall": 0.966,
+    "precision": 0.933
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 2,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 0.5
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 5,
+   "matched": 4,
+   "recall": 0.267,
+   "precision": 0.8,
+   "f1": 0.4
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "refine-vision-1|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 39,
+    "matched": 37,
+    "recall": 0.822,
+    "precision": 0.949
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 48,
+    "matched": 46,
+    "recall": 0.836,
+    "precision": 0.958
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 20,
+    "matched": 8,
+    "recall": 0.727,
+    "precision": 0.4
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 80,
+   "matched": 43,
+   "recall": 0.402,
+   "precision": 0.537,
+   "f1": 0.46
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "refine-vision-1|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 7,
+    "matched": 7,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 80,
+    "matched": 80,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 3,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 0.667
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 9,
+   "matched": 9,
+   "recall": 0.75,
+   "precision": 1.0,
+   "f1": 0.857
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "refine-vision-1|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 8,
+    "matched": 5,
+    "recall": 1.0,
+    "precision": 0.625
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 49,
+    "matched": 47,
+    "recall": 1.0,
+    "precision": 0.959
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 10,
+   "matched": 10,
+   "recall": 1.0,
+   "precision": 1.0,
+   "f1": 1.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "refine-vision-1|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 22,
+    "matched": 22,
+    "recall": 0.815,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 7,
+   "matched": 7,
+   "recall": 0.875,
+   "precision": 1.0,
+   "f1": 0.933
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "keep-vision-2|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.75,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 28,
+    "matched": 28,
+    "recall": 0.966,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 2,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 0.5
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 4,
+   "matched": 4,
+   "recall": 0.267,
+   "precision": 1.0,
+   "f1": 0.421
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "keep-vision-2|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 41,
+    "matched": 39,
+    "recall": 0.867,
+    "precision": 0.951
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 49,
+    "matched": 46,
+    "recall": 0.836,
+    "precision": 0.939
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 20,
+    "matched": 8,
+    "recall": 0.727,
+    "precision": 0.4
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 91,
+   "matched": 65,
+   "recall": 0.607,
+   "precision": 0.714,
+   "f1": 0.657
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "keep-vision-2|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 4,
+    "matched": 4,
+    "recall": 0.571,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 80,
+    "matched": 80,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 6,
+   "matched": 6,
+   "recall": 0.5,
+   "precision": 1.0,
+   "f1": 0.667
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "keep-vision-2|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 6,
+    "matched": 3,
+    "recall": 0.6,
+    "precision": 0.5
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 49,
+    "matched": 47,
+    "recall": 1.0,
+    "precision": 0.959
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 6,
+   "matched": 6,
+   "recall": 0.6,
+   "precision": 1.0,
+   "f1": 0.75
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "keep-vision-2|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 23,
+    "matched": 23,
+    "recall": 0.852,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 7,
+   "matched": 7,
+   "recall": 0.875,
+   "precision": 1.0,
+   "f1": 0.933
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "refine-vision-2|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.75,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 28,
+    "matched": 28,
+    "recall": 0.966,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 2,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 0.5
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 4,
+   "matched": 4,
+   "recall": 0.267,
+   "precision": 1.0,
+   "f1": 0.421
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "refine-vision-2|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 41,
+    "matched": 39,
+    "recall": 0.867,
+    "precision": 0.951
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 49,
+    "matched": 46,
+    "recall": 0.836,
+    "precision": 0.939
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 20,
+    "matched": 8,
+    "recall": 0.727,
+    "precision": 0.4
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 94,
+   "matched": 62,
+   "recall": 0.579,
+   "precision": 0.66,
+   "f1": 0.617
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "refine-vision-2|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 4,
+    "matched": 4,
+    "recall": 0.571,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 80,
+    "matched": 80,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 6,
+   "matched": 6,
+   "recall": 0.5,
+   "precision": 1.0,
+   "f1": 0.667
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "refine-vision-2|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 6,
+    "matched": 3,
+    "recall": 0.6,
+    "precision": 0.5
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 49,
+    "matched": 47,
+    "recall": 1.0,
+    "precision": 0.959
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 6,
+   "matched": 6,
+   "recall": 0.6,
+   "precision": 1.0,
+   "f1": 0.75
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "refine-vision-2|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 23,
+    "matched": 23,
+    "recall": 0.852,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 7,
+   "matched": 7,
+   "recall": 0.875,
+   "precision": 1.0,
+   "f1": 0.933
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "keep-vision-3|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.75,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 28,
+    "matched": 28,
+    "recall": 0.966,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 2,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 0.5
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 4,
+   "matched": 4,
+   "recall": 0.267,
+   "precision": 1.0,
+   "f1": 0.421
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "keep-vision-3|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 38,
+    "matched": 36,
+    "recall": 0.8,
+    "precision": 0.947
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 55,
+    "matched": 45,
+    "recall": 0.818,
+    "precision": 0.818
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 23,
+    "matched": 11,
+    "recall": 1.0,
+    "precision": 0.478
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 79,
+   "matched": 64,
+   "recall": 0.598,
+   "precision": 0.81,
+   "f1": 0.688
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "keep-vision-3|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 7,
+    "matched": 7,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 80,
+    "matched": 80,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 3,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 0.667
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 9,
+   "matched": 9,
+   "recall": 0.75,
+   "precision": 1.0,
+   "f1": 0.857
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "keep-vision-3|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 9,
+    "matched": 4,
+    "recall": 0.8,
+    "precision": 0.444
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 47,
+    "matched": 47,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 10,
+   "matched": 10,
+   "recall": 1.0,
+   "precision": 1.0,
+   "f1": 1.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "keep-vision-3|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 22,
+    "matched": 22,
+    "recall": 0.815,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 7,
+   "matched": 7,
+   "recall": 0.875,
+   "precision": 1.0,
+   "f1": 0.933
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "refine-vision-3|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.75,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 28,
+    "matched": 28,
+    "recall": 0.966,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 2,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 0.5
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 4,
+   "matched": 4,
+   "recall": 0.267,
+   "precision": 1.0,
+   "f1": 0.421
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "refine-vision-3|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 38,
+    "matched": 36,
+    "recall": 0.8,
+    "precision": 0.947
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 55,
+    "matched": 45,
+    "recall": 0.818,
+    "precision": 0.818
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 23,
+    "matched": 11,
+    "recall": 1.0,
+    "precision": 0.478
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 81,
+   "matched": 64,
+   "recall": 0.598,
+   "precision": 0.79,
+   "f1": 0.681
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "refine-vision-3|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 7,
+    "matched": 7,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 80,
+    "matched": 80,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 3,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 0.667
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 9,
+   "matched": 9,
+   "recall": 0.75,
+   "precision": 1.0,
+   "f1": 0.857
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "refine-vision-3|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 9,
+    "matched": 4,
+    "recall": 0.8,
+    "precision": 0.444
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 47,
+    "matched": 47,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 10,
+   "matched": 10,
+   "recall": 1.0,
+   "precision": 1.0,
+   "f1": 1.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "refine-vision-3|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 6,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 1.0
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 22,
+    "matched": 22,
+    "recall": 0.815,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 1.0,
+    "precision": 1.0
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 7,
+   "matched": 7,
+   "recall": 0.875,
+   "precision": 1.0,
+   "f1": 0.933
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ }
+}

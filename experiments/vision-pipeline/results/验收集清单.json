@@ -1,0 +1,82 @@
+{
+ "frozen": "2026-12-24",
+ "rule": "每本图册按页码顺序取第一张不是图例的工艺流程图页和它的下一张工艺流程图页；图册只有一张工艺流程图页时取一张。选页在运行程序之前完成。",
+ "requirement": "矢量绘图且有文字层；项目没有出现在历次试验中",
+ "pages": [
+  {
+   "project": "Hudson's Hope 水处理厂（加拿大不列颠哥伦比亚省）",
+   "source": "https://hudsonshope.ca/wp-content/uploads/2026/04/Appendix-C-Piping-and-Instrumentation-Diagrams.pdf",
+   "bookSha256": "c4342348a299a2b43a47119365257ee561688692689ee1da2c5ff22f58b6ab36",
+   "page": 1,
+   "file": "hudsonshope-1.pdf",
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "paths": 3032,
+   "images": 2,
+   "words": 705,
+   "size": [
+    2448,
+    1584
+   ]
+  },
+  {
+   "project": "Hudson's Hope 水处理厂（加拿大不列颠哥伦比亚省）",
+   "source": "https://hudsonshope.ca/wp-content/uploads/2026/04/Appendix-C-Piping-and-Instrumentation-Diagrams.pdf",
+   "bookSha256": "c4342348a299a2b43a47119365257ee561688692689ee1da2c5ff22f58b6ab36",
+   "page": 2,
+   "file": "hudsonshope-2.pdf",
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "paths": 5021,
+   "images": 4,
+   "words": 901,
+   "size": [
+    2448,
+    1584
+   ]
+  },
+  {
+   "project": "Houston Scott St. 一号提升泵站（美国得克萨斯州）",
+   "source": "https://www.houstontx.gov/bizwithhou/engineeringdesigns/WBSNO.R-000267-0127A-3.pdf",
+   "bookSha256": "7b7cca939a31de543a57f9b592a5789cf1e8ae273204479f2728fcbfb5bd3d10",
+   "page": 129,
+   "file": "houston-129.pdf",
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "paths": 4155,
+   "images": 0,
+   "words": 582,
+   "size": [
+    2448,
+    1584
+   ]
+  },
+  {
+   "project": "Houston Scott St. 一号提升泵站（美国得克萨斯州）",
+   "source": "https://www.houstontx.gov/bizwithhou/engineeringdesigns/WBSNO.R-000267-0127A-3.pdf",
+   "bookSha256": "7b7cca939a31de543a57f9b592a5789cf1e8ae273204479f2728fcbfb5bd3d10",
+   "page": 130,
+   "file": "houston-130.pdf",
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "paths": 4343,
+   "images": 0,
+   "words": 545,
+   "size": [
+    2448,
+    1584
+   ]
+  },
+  {
+   "project": "Wichita 71 号提升泵站（美国堪萨斯州）",
+   "source": "https://online.wichita.gov/LFWebDocs/Home/GetPublicWorksDoc/989204",
+   "bookSha256": "6e98740e4e335687e57ff93215a636935a4c54aa102464aa7c09a6808f4b28b2",
+   "page": 30,
+   "file": "wichita-30.pdf",
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "paths": 2020,
+   "images": 3,
+   "words": 431,
+   "size": [
+    2448,
+    1584
+   ]
+  }
+ ]
+}

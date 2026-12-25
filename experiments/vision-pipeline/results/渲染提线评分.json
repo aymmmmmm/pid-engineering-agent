@@ -1,0 +1,322 @@
+{
+ "cand-truth-1|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 3,
+  "matched": 1,
+  "recall": 0.067,
+  "precision": 0.333,
+  "f1": 0.111
+ },
+ "cand-truth-1|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 103,
+  "matched": 103,
+  "recall": 0.963,
+  "precision": 1.0,
+  "f1": 0.981
+ },
+ "cand-truth-1|houston-129": {
+  "truth": 12,
+  "predicted": 0,
+  "matched": 0,
+  "recall": 0.0,
+  "precision": null,
+  "f1": 0.0
+ },
+ "cand-truth-1|houston-130": {
+  "truth": 10,
+  "predicted": 2,
+  "matched": 2,
+  "recall": 0.2,
+  "precision": 1.0,
+  "f1": 0.333
+ },
+ "cand-truth-1|wichita-30": {
+  "truth": 8,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "raster-truth|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 11,
+  "matched": 7,
+  "recall": 0.467,
+  "precision": 0.636,
+  "f1": 0.538
+ },
+ "raster-truth|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 56,
+  "matched": 56,
+  "recall": 0.523,
+  "precision": 1.0,
+  "f1": 0.687
+ },
+ "raster-truth|houston-129": {
+  "truth": 12,
+  "predicted": 17,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 0.529,
+  "f1": 0.621
+ },
+ "raster-truth|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "raster-truth|wichita-30": {
+  "truth": 8,
+  "predicted": 8,
+  "matched": 8,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "cand-vision-1|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 1,
+  "matched": 1,
+  "recall": 0.067,
+  "precision": 1.0,
+  "f1": 0.125
+ },
+ "cand-vision-1|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 67,
+  "matched": 41,
+  "recall": 0.383,
+  "precision": 0.612,
+  "f1": 0.471
+ },
+ "cand-vision-1|houston-129": {
+  "truth": 12,
+  "predicted": 0,
+  "matched": 0,
+  "recall": 0.0,
+  "precision": null,
+  "f1": 0.0
+ },
+ "cand-vision-1|houston-130": {
+  "truth": 10,
+  "predicted": 2,
+  "matched": 2,
+  "recall": 0.2,
+  "precision": 1.0,
+  "f1": 0.333
+ },
+ "cand-vision-1|wichita-30": {
+  "truth": 8,
+  "predicted": 5,
+  "matched": 5,
+  "recall": 0.625,
+  "precision": 1.0,
+  "f1": 0.769
+ },
+ "raster-vision-1|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 5,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 0.8,
+  "f1": 0.4
+ },
+ "raster-vision-1|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 44,
+  "matched": 24,
+  "recall": 0.224,
+  "precision": 0.545,
+  "f1": 0.318
+ },
+ "raster-vision-1|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "raster-vision-1|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "raster-vision-1|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "cand-vision-2|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 1,
+  "matched": 1,
+  "recall": 0.067,
+  "precision": 1.0,
+  "f1": 0.125
+ },
+ "cand-vision-2|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 81,
+  "matched": 58,
+  "recall": 0.542,
+  "precision": 0.716,
+  "f1": 0.617
+ },
+ "cand-vision-2|houston-129": {
+  "truth": 12,
+  "predicted": 0,
+  "matched": 0,
+  "recall": 0.0,
+  "precision": null,
+  "f1": 0.0
+ },
+ "cand-vision-2|houston-130": {
+  "truth": 10,
+  "predicted": 1,
+  "matched": 1,
+  "recall": 0.1,
+  "precision": 1.0,
+  "f1": 0.182
+ },
+ "cand-vision-2|wichita-30": {
+  "truth": 8,
+  "predicted": 5,
+  "matched": 5,
+  "recall": 0.625,
+  "precision": 1.0,
+  "f1": 0.769
+ },
+ "raster-vision-2|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "raster-vision-2|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 49,
+  "matched": 40,
+  "recall": 0.374,
+  "precision": 0.816,
+  "f1": 0.513
+ },
+ "raster-vision-2|houston-129": {
+  "truth": 12,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.5,
+  "precision": 1.0,
+  "f1": 0.667
+ },
+ "raster-vision-2|houston-130": {
+  "truth": 10,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.6,
+  "precision": 1.0,
+  "f1": 0.75
+ },
+ "raster-vision-2|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "cand-vision-3|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 1,
+  "matched": 1,
+  "recall": 0.067,
+  "precision": 1.0,
+  "f1": 0.125
+ },
+ "cand-vision-3|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 79,
+  "matched": 64,
+  "recall": 0.598,
+  "precision": 0.81,
+  "f1": 0.688
+ },
+ "cand-vision-3|houston-129": {
+  "truth": 12,
+  "predicted": 0,
+  "matched": 0,
+  "recall": 0.0,
+  "precision": null,
+  "f1": 0.0
+ },
+ "cand-vision-3|houston-130": {
+  "truth": 10,
+  "predicted": 2,
+  "matched": 2,
+  "recall": 0.2,
+  "precision": 1.0,
+  "f1": 0.333
+ },
+ "cand-vision-3|wichita-30": {
+  "truth": 8,
+  "predicted": 5,
+  "matched": 5,
+  "recall": 0.625,
+  "precision": 1.0,
+  "f1": 0.769
+ },
+ "raster-vision-3|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "raster-vision-3|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 41,
+  "matched": 40,
+  "recall": 0.374,
+  "precision": 0.976,
+  "f1": 0.541
+ },
+ "raster-vision-3|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "raster-vision-3|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "raster-vision-3|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ }
+}

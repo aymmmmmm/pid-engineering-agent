@@ -1,0 +1,632 @@
+{
+ "main-topology|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "main-topology|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 9,
+    "matched": 3,
+    "recall": 0.067,
+    "precision": 0.333
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "main-topology|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 0.025,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "main-topology|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 3,
+    "matched": 1,
+    "recall": 0.2,
+    "precision": 0.333
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 0.021,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "main-topology|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "branch-default|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 8,
+    "matched": 1,
+    "recall": 0.125,
+    "precision": 0.125
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 1,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": 0.0
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "branch-default|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 6,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": 0.0
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "branch-default|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 0.025,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "branch-default|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 0.021,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "branch-default|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 7,
+    "matched": 6,
+    "recall": 0.857,
+    "precision": 0.857
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 8,
+    "matched": 8,
+    "recall": 0.296,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 3,
+   "matched": 3,
+   "recall": 0.375,
+   "precision": 1.0,
+   "f1": 0.545
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ },
+ "branch-topology|hudsonshope-1": {
+  "nodes": {
+   "equipment": {
+    "truth": 8,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 29,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 15,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c5c55cf4276d8b446680a573b10fa2bb479f0c4a4cc01c05bd085996496b58f7",
+   "scale": null
+  }
+ },
+ "branch-topology|hudsonshope-2": {
+  "nodes": {
+   "equipment": {
+    "truth": 45,
+    "predicted": 9,
+    "matched": 3,
+    "recall": 0.067,
+    "precision": 0.333
+   },
+   "instrument": {
+    "truth": 55,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 11,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 107,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "e78f034466ddd0a9213d6319749d95ab630833213182764c3365f92830a8bd6d",
+   "scale": null
+  }
+ },
+ "branch-topology|houston-129": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 80,
+    "predicted": 2,
+    "matched": 2,
+    "recall": 0.025,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 12,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "c05bd11af0b383b14a699938a4456e15c4cb4a9db6b5bb06206ecbe2463f3ce9",
+   "scale": null
+  }
+ },
+ "branch-topology|houston-130": {
+  "nodes": {
+   "equipment": {
+    "truth": 5,
+    "predicted": 3,
+    "matched": 1,
+    "recall": 0.2,
+    "precision": 0.333
+   },
+   "instrument": {
+    "truth": 47,
+    "predicted": 1,
+    "matched": 1,
+    "recall": 0.021,
+    "precision": 1.0
+   },
+   "opc": {
+    "truth": 1,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 10,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "d64c8a194093b0fd6267b39341c8856fc3b351ca7f897d0700be936e8a236c6b",
+   "scale": null
+  }
+ },
+ "branch-topology|wichita-30": {
+  "nodes": {
+   "equipment": {
+    "truth": 7,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "instrument": {
+    "truth": 27,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   },
+   "opc": {
+    "truth": 2,
+    "predicted": 0,
+    "matched": 0,
+    "recall": 0.0,
+    "precision": null
+   }
+  },
+  "edges": {
+   "truth": 8,
+   "predicted": 0,
+   "matched": 0,
+   "recall": 0.0,
+   "precision": null,
+   "f1": 0.0
+  },
+  "direction": {
+   "compared": 0,
+   "agree": 0,
+   "share": null
+  },
+  "source": {
+   "sha256": "acf9805c0a5caf39c2f93a3124c18ddfa6a7fb7f2aed6aca016cc526fea6a0cc",
+   "scale": null
+  }
+ }
+}

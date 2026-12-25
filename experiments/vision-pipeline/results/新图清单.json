@@ -1,0 +1,67 @@
+{
+ "frozen": "2026-12-25",
+ "rule": "每本图册按页码顺序取第一张不是图例的工艺流程图页和它的下一张工艺流程图页；图册只有一张工艺流程图页时取一张。选页在运行流程之前完成。",
+ "requirement": "矢量绘图且有文字层；项目没有出现在历次试验中；流程脚本在选页之前固定（frozen/ 目录）",
+ "pages": [
+  {
+   "project": "JEA Twin Creeks 再生水加压泵站二期（美国佛罗里达州）",
+   "source": "https://www.jea.com/Pdf/Download/12884930084",
+   "bookSha256": "c7ebdc33f723e9fef19c64dfd93d035564f00ddfaa6845c0848c2b8ff5a6cd85",
+   "page": 99,
+   "file": "jea-99.pdf",
+   "sha256": "3ce176c5b98b78877ea9ac4a891162a4f4148849d508e1f79ac33c6eb201a5e1",
+   "paths": 2029,
+   "words": 453,
+   "size": [
+    2448,
+    1584
+   ],
+   "rotation": 270
+  },
+  {
+   "project": "JEA Twin Creeks 再生水加压泵站二期（美国佛罗里达州）",
+   "source": "https://www.jea.com/Pdf/Download/12884930084",
+   "bookSha256": "c7ebdc33f723e9fef19c64dfd93d035564f00ddfaa6845c0848c2b8ff5a6cd85",
+   "page": 100,
+   "file": "jea-100.pdf",
+   "sha256": "596d6c0c9872babe8828e7d0383c696ab2ebfd1be3c3a8a974968758a2a1db28",
+   "paths": 3214,
+   "words": 510,
+   "size": [
+    2448,
+    1584
+   ],
+   "rotation": 270
+  },
+  {
+   "project": "Clackamas 县 Hoodland 加药改造（美国俄勒冈州）",
+   "source": "https://docs.clackamas.us/documents/drupal/de5e26bc-fde6-42a8-a20c-ae345c318924",
+   "bookSha256": "6aba6fc4201c38a9876f69408650159347bccb1a5c58a07d193f074f1882d8e3",
+   "page": 64,
+   "file": "clackamas-64.pdf",
+   "sha256": "aa90971876a6097669465d3504cfe7c3ba676370dee285239e3a6892a805602e",
+   "paths": 2274,
+   "words": 427,
+   "size": [
+    2448,
+    1584
+   ],
+   "rotation": 0
+  },
+  {
+   "project": "Winnipeg 976-2016 号招标补遗图纸（加拿大马尼托巴省）",
+   "source": "https://legacy.winnipeg.ca/finance/findata/matmgt/documents/2016/976-2016/976-2016_ADDENDUM_3/976-2016_Addendum_3-Drawing_1-0102-PPID-C001-R01.pdf",
+   "bookSha256": "247b8984bacad16ab144b1db8078b18b356ba33b8b3af64f9379c181d6ad764e",
+   "page": 1,
+   "file": "winnipeg-1.pdf",
+   "sha256": "8aea2e8225d7102795f5fd4c2b73fc17e87842f66253d1fd13db212332c8fb0a",
+   "paths": 5088,
+   "words": 657,
+   "size": [
+    2384,
+    1684
+   ],
+   "rotation": 0
+  }
+ ]
+}

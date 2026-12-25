@@ -1,0 +1,162 @@
+{
+ "union-truth|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 11,
+  "matched": 7,
+  "recall": 0.467,
+  "precision": 0.636,
+  "f1": 0.538
+ },
+ "union-truth|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 104,
+  "matched": 104,
+  "recall": 0.972,
+  "precision": 1.0,
+  "f1": 0.986
+ },
+ "union-truth|houston-129": {
+  "truth": 12,
+  "predicted": 17,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 0.529,
+  "f1": 0.621
+ },
+ "union-truth|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "union-truth|wichita-30": {
+  "truth": 8,
+  "predicted": 8,
+  "matched": 8,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "union-vision-1|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 5,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 0.8,
+  "f1": 0.4
+ },
+ "union-vision-1|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 86,
+  "matched": 45,
+  "recall": 0.421,
+  "precision": 0.523,
+  "f1": 0.466
+ },
+ "union-vision-1|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "union-vision-1|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "union-vision-1|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "union-vision-2|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "union-vision-2|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 91,
+  "matched": 65,
+  "recall": 0.607,
+  "precision": 0.714,
+  "f1": 0.657
+ },
+ "union-vision-2|houston-129": {
+  "truth": 12,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.5,
+  "precision": 1.0,
+  "f1": 0.667
+ },
+ "union-vision-2|houston-130": {
+  "truth": 10,
+  "predicted": 6,
+  "matched": 6,
+  "recall": 0.6,
+  "precision": 1.0,
+  "f1": 0.75
+ },
+ "union-vision-2|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ },
+ "union-vision-3|hudsonshope-1": {
+  "truth": 15,
+  "predicted": 4,
+  "matched": 4,
+  "recall": 0.267,
+  "precision": 1.0,
+  "f1": 0.421
+ },
+ "union-vision-3|hudsonshope-2": {
+  "truth": 107,
+  "predicted": 79,
+  "matched": 64,
+  "recall": 0.598,
+  "precision": 0.81,
+  "f1": 0.688
+ },
+ "union-vision-3|houston-129": {
+  "truth": 12,
+  "predicted": 9,
+  "matched": 9,
+  "recall": 0.75,
+  "precision": 1.0,
+  "f1": 0.857
+ },
+ "union-vision-3|houston-130": {
+  "truth": 10,
+  "predicted": 10,
+  "matched": 10,
+  "recall": 1.0,
+  "precision": 1.0,
+  "f1": 1.0
+ },
+ "union-vision-3|wichita-30": {
+  "truth": 8,
+  "predicted": 7,
+  "matched": 7,
+  "recall": 0.875,
+  "precision": 1.0,
+  "f1": 0.933
+ }
+}
